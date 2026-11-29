@@ -10,6 +10,8 @@ import {
   CreditCard,
   Package,
   Clock,
+  Settings,
+  Upload,
 } from 'lucide-react';
 import {
   type OrderRecord,
@@ -18,9 +20,16 @@ import {
   DELIVERY_STATUS_LABEL,
 } from './types';
 import { request } from '../../services/api';
+import type { LandingConfig } from '../admin/landingConfig';
 
 interface AdminOrdersManagerProps {
   orders: OrderRecord[];
+  landingConfig: LandingConfig;
+  onSaveLandingConfig: (next: LandingConfig) => void;
+  onImageUpload: (
+    e: React.ChangeEvent<HTMLInputElement>,
+    cb: (url: string) => void
+  ) => void;
   onRefresh: () => Promise<void> | void;
   onMetricsRefresh: () => Promise<void> | void;
 }
@@ -34,6 +43,9 @@ const REJECTION_PRESETS = [
 
 export const AdminOrdersManager: React.FC<AdminOrdersManagerProps> = ({
   orders,
+  landingConfig,
+  onSaveLandingConfig,
+  onImageUpload,
   onRefresh,
   onMetricsRefresh,
 }) => {
@@ -46,6 +58,56 @@ export const AdminOrdersManager: React.FC<AdminOrdersManagerProps> = ({
   const [rejectionReason, setRejectionReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [showPaymentSettings, setShowPaymentSettings] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [paymentDraft, setPaymentDraft] = useState({
+    yapeNumber: landingConfig.yapeNumber || '987 654 321',
+    yapeHolder: landingConfig.yapeHolder || 'Colección Creciendo Juntos S.A.C.',
+    yapeQrUrl: landingConfig.yapeQrUrl || '',
+    bankName: landingConfig.bankName || 'BCP Soles',
+    bankAccount: landingConfig.bankAccount || '191-1234567-0-89',
+    bankCci: landingConfig.bankCci || '002-191-001234567089-12',
+    bankHolder: landingConfig.bankHolder || 'Colección Creciendo Juntos S.A.C.',
+    cashInstructions: landingConfig.cashInstructions || '',
+  });
+
+  const openPaymentSettings = () => {
+    setPaymentDraft({
+      yapeNumber: landingConfig.yapeNumber || '',
+      yapeHolder: landingConfig.yapeHolder || '',
+      yapeQrUrl: landingConfig.yapeQrUrl || '',
+      bankName: landingConfig.bankName || '',
+      bankAccount: landingConfig.bankAccount || '',
+      bankCci: landingConfig.bankCci || '',
+      bankHolder: landingConfig.bankHolder || '',
+      cashInstructions: landingConfig.cashInstructions || '',
+    });
+    setShowPaymentSettings(true);
+  };
+
+  const handleSavePaymentSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setFeedback(null);
+    try {
+      const updated: LandingConfig = {
+        ...landingConfig,
+        ...paymentDraft,
+      };
+      const res = await request('/admin/site-config', 'PUT', updated);
+      if (res.success) {
+        onSaveLandingConfig(updated);
+        localStorage.setItem('creciendo_landing_config', JSON.stringify(updated));
+        setShowPaymentSettings(false);
+        setFeedback({ type: 'ok', text: 'Configuración de Yape, Transferencia y Efectivo guardada correctamente.' });
+      } else {
+        setFeedback({ type: 'err', text: res.error?.message || 'Error al guardar la configuración de pagos.' });
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const stats = useMemo(() => {
     const validating = orders.filter((o) => o.payment_status === 'validating' || o.payment_status === 'pending').length;
@@ -180,18 +242,28 @@ export const AdminOrdersManager: React.FC<AdminOrdersManagerProps> = ({
         <div>
           <h3 className="font-bold text-xl text-gray-800">Pedidos y Aprobación de Comprobantes</h3>
           <p className="text-xs text-gray-500">
-            Gestiona pedidos por Yape, Efectivo y Tarjeta. Aprueba o rechaza pagos y actualiza entregas.
+            Gestiona pedidos por Yape, Efectivo y Transferencia. Aprueba o rechaza pagos y actualiza entregas.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary text-xs flex items-center gap-1.5"
-          onClick={handleRefreshClick}
-          disabled={refreshing}
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          Actualizar
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn bg-[#742284] hover:bg-[#5c1a69] text-white border-none text-xs flex items-center gap-1.5"
+            onClick={openPaymentSettings}
+          >
+            <Settings className="w-3.5 h-3.5" />
+            Configurar Yape y Transferencia
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary text-xs flex items-center gap-1.5"
+            onClick={handleRefreshClick}
+            disabled={refreshing}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Actualizar
+          </button>
+        </div>
       </div>
 
       {/* KPIs */}
@@ -526,6 +598,179 @@ export const AdminOrdersManager: React.FC<AdminOrdersManagerProps> = ({
                 </div>
               </>
             )}
+          </form>
+        </div>
+      )}
+
+      {/* PAYMENT SETTINGS MODAL (YAPE / TRANSFER / CASH) */}
+      {showPaymentSettings && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex justify-center items-center z-50 p-4 animate-fade-in">
+          <form
+            className="glass-panel w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 bg-white space-y-5 rounded-2xl shadow-premium relative animate-slide-up"
+            onSubmit={handleSavePaymentSettings}
+          >
+            <div className="flex justify-between items-center pb-2 border-b border-gray-100">
+              <div>
+                <h3 className="font-extrabold text-lg text-gray-800">
+                  Configurar Cuentas de Pago (Yape, Transferencia y Efectivo)
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Estos datos se mostrarán automáticamente a los clientes en el Checkout.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="text-2xl font-light hover:text-gray-500 cursor-pointer"
+                onClick={() => setShowPaymentSettings(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            {/* YAPE */}
+            <div className="p-4 rounded-xl bg-purple-50/50 border border-purple-100 space-y-3">
+              <p className="text-xs font-black text-[#742284] uppercase tracking-wider flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4" /> Configuración de Yape
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Número Yape</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-control text-xs"
+                    placeholder="Ej. 987 654 321"
+                    value={paymentDraft.yapeNumber}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, yapeNumber: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Titular Yape</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-control text-xs"
+                    placeholder="Nombre del titular"
+                    value={paymentDraft.yapeHolder}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, yapeHolder: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-700 block">
+                  QR Yape Personalizado (opcional — si se deja vacío se genera automático)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    className="form-control text-xs flex-1"
+                    placeholder="URL de imagen QR o sube desde PC..."
+                    value={paymentDraft.yapeQrUrl}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, yapeQrUrl: e.target.value })}
+                  />
+                  <label className="btn btn-secondary text-xs cursor-pointer flex items-center gap-1">
+                    <Upload className="w-3.5 h-3.5" /> Subir QR
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => onImageUpload(e, (url) => setPaymentDraft({ ...paymentDraft, yapeQrUrl: url }))}
+                    />
+                  </label>
+                  {paymentDraft.yapeQrUrl && (
+                    <button
+                      type="button"
+                      className="text-xs text-rose-600 font-bold hover:underline cursor-pointer"
+                      onClick={() => setPaymentDraft({ ...paymentDraft, yapeQrUrl: '' })}
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* TRANSFERENCIA */}
+            <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-3">
+              <p className="text-xs font-black text-blue-700 uppercase tracking-wider flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4" /> Cuenta para Transferencia Bancaria
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Banco / Moneda</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-control text-xs"
+                    placeholder="Ej. BCP Soles"
+                    value={paymentDraft.bankName}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, bankName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Número de Cuenta</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-control text-xs"
+                    placeholder="Ej. 191-1234567-0-89"
+                    value={paymentDraft.bankAccount}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, bankAccount: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">CCI Interbancario</label>
+                  <input
+                    type="text"
+                    className="form-control text-xs"
+                    placeholder="Ej. 002-191-001234567089-12"
+                    value={paymentDraft.bankCci}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, bankCci: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Titular de la Cuenta</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-control text-xs"
+                    placeholder="Nombre o Razón Social"
+                    value={paymentDraft.bankHolder}
+                    onChange={(e) => setPaymentDraft({ ...paymentDraft, bankHolder: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* EFECTIVO */}
+            <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-100 space-y-2">
+              <p className="text-xs font-black text-emerald-700 uppercase tracking-wider flex items-center gap-1.5">
+                <Banknote className="w-4 h-4" /> Instrucciones Pago en Efectivo
+              </p>
+              <textarea
+                className="form-control text-xs h-16"
+                placeholder="Indicaciones para pago contraentrega o en oficina..."
+                value={paymentDraft.cashInstructions}
+                onChange={(e) => setPaymentDraft({ ...paymentDraft, cashInstructions: e.target.value })}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className="btn btn-secondary text-xs"
+                onClick={() => setShowPaymentSettings(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="btn btn-primary text-xs font-bold px-5"
+              >
+                {savingSettings ? 'Guardando...' : 'Guardar Configuración'}
+              </button>
+            </div>
           </form>
         </div>
       )}

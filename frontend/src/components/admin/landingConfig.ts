@@ -62,6 +62,14 @@ export interface LandingConfig {
   experienceTitle: string;
   experienceSubtitle: string;
   experienceVideos: ExperienceVideo[];
+  yapeNumber: string;
+  yapeHolder: string;
+  yapeQrUrl: string;
+  bankName: string;
+  bankAccount: string;
+  bankCci: string;
+  bankHolder: string;
+  cashInstructions: string;
 }
 
 export const DEFAULT_LANDING_CONFIG: LandingConfig = {
@@ -148,4 +156,13 @@ export const DEFAULT_LANDING_CONFIG: LandingConfig = {
       videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
     },
   ],
+  yapeNumber: '987 654 321',
+  yapeHolder: 'Colección Creciendo Juntos S.A.C.',
+  yapeQrUrl: '',
+  bankName: 'BCP Soles',
+  bankAccount: '191-1234567-0-89',
+  bankCci: '002-191-001234567089-12',
+  bankHolder: 'Colección Creciendo Juntos S.A.C.',
+  cashInstructions:
+    'Tu pedido quedará registrado como En Validación hasta que el administrador confirme la recepción del pago en efectivo.',
 };

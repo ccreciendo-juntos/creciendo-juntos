@@ -14,12 +14,24 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { CartItem } from './types';
+import type { LandingConfig } from '../admin/landingConfig';
 
 interface CartCheckoutViewProps {
   mode: 'cart' | 'checkout';
   cart: CartItem[];
   checkoutNotes: string;
   isAuthenticated: boolean;
+  paymentConfig: Pick<
+    LandingConfig,
+    | 'yapeNumber'
+    | 'yapeHolder'
+    | 'yapeQrUrl'
+    | 'bankName'
+    | 'bankAccount'
+    | 'bankCci'
+    | 'bankHolder'
+    | 'cashInstructions'
+  >;
   onUpdateQuantity: (itemId: string, delta: number) => void;
   onRemoveItem: (itemId: string) => void;
   onNotesChange: (notes: string) => void;
@@ -48,6 +60,7 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
   cart,
   checkoutNotes,
   isAuthenticated,
+  paymentConfig,
   onUpdateQuantity,
   onRemoveItem,
   onNotesChange,
@@ -73,14 +86,21 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const hasPhysical = cart.some((item) => item.type === 'book_physical');
 
+  const yapeNumberClean = (paymentConfig.yapeNumber || '987 654 321').trim();
+  const yapeQrSrc =
+    paymentConfig.yapeQrUrl ||
+    `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+      `YAPE ${yapeNumberClean.replace(/\s+/g, '')} ${paymentConfig.yapeHolder || 'CRECIENDO JUNTOS'}`
+    )}`;
+
   const handleCopyYape = () => {
-    navigator.clipboard?.writeText('987654321');
+    navigator.clipboard?.writeText(yapeNumberClean.replace(/\s+/g, ''));
     setCopiedYape(true);
     setTimeout(() => setCopiedYape(false), 2000);
   };
 
   const handleCopyBcp = () => {
-    navigator.clipboard?.writeText('1911234567089');
+    navigator.clipboard?.writeText((paymentConfig.bankAccount || '').trim());
     setCopiedBcp(true);
     setTimeout(() => setCopiedBcp(false), 2000);
   };
@@ -315,7 +335,7 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
         <div>
           <h2 className="text-3xl font-black text-gray-800">Checkout & Método de Pago</h2>
           <p className="text-sm text-gray-500 mt-1">
-            Elige pagar con Yape, en Efectivo o con Tarjeta para completar tu pedido.
+            Elige pagar con Yape, en Efectivo o por Transferencia para completar tu pedido.
           </p>
         </div>
         <button
@@ -427,7 +447,7 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
                 <div className="flex flex-col sm:flex-row gap-5 items-center bg-purple-50/50 p-4 rounded-xl border border-purple-100">
                   <div className="bg-white p-2.5 rounded-xl border border-purple-100 shadow-2xs shrink-0 text-center">
                     <img
-                      src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=YAPE%20987654321%20COLECCION%20CRECIENDO%20JUNTOS"
+                      src={yapeQrSrc}
                       alt="Código QR Yape"
                       className="w-32 h-32 object-contain mx-auto"
                     />
@@ -438,7 +458,7 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
 
                   <div className="flex-1 space-y-2 text-sm">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-black text-gray-900 text-base">YAPE: 987 654 321</span>
+                      <span className="font-black text-gray-900 text-base">YAPE: {yapeNumberClean}</span>
                       <button
                         type="button"
                         onClick={handleCopyYape}
@@ -449,10 +469,10 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
                       </button>
                     </div>
                     <p className="text-xs text-gray-600">
-                      <strong>Titular:</strong> Colección Creciendo Juntos S.A.C.
+                      <strong>Titular:</strong> {paymentConfig.yapeHolder || 'Colección Creciendo Juntos S.A.C.'}
                     </p>
                     <p className="text-xs text-gray-600">
-                      <strong>Transferencia BCP:</strong> 191-1234567-0-89
+                      <strong>{paymentConfig.bankName || 'BCP Soles'}:</strong> {paymentConfig.bankAccount || '191-1234567-0-89'}
                     </p>
                     <p className="text-[11px] text-gray-500 leading-relaxed">
                       El administrador verificará tu comprobante Yape y aprobará tu pedido para habilitar tus cursos o coordinar el envío.
@@ -535,7 +555,8 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
                     Paga S/. {totalAmount.toFixed(2)} en efectivo al recibir o en oficina
                   </h4>
                   <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Tu pedido quedará registrado como <strong>En Validación</strong> hasta que el administrador confirme la recepción del pago en efectivo.
+                    {paymentConfig.cashInstructions ||
+                      'Tu pedido quedará registrado como En Validación hasta que el administrador confirme la recepción del pago en efectivo.'}
                   </p>
                 </div>
 
@@ -605,7 +626,9 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
 
                 <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-100 space-y-2 text-xs">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="font-black text-sm text-gray-900">BCP Soles: 191-1234567-0-89</span>
+                    <span className="font-black text-sm text-gray-900">
+                      {paymentConfig.bankName || 'BCP Soles'}: {paymentConfig.bankAccount || '191-1234567-0-89'}
+                    </span>
                     <button
                       type="button"
                       onClick={handleCopyBcp}
@@ -615,11 +638,13 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
                       {copiedBcp ? 'Copiado' : 'Copiar Cuenta'}
                     </button>
                   </div>
+                  {paymentConfig.bankCci && (
+                    <p className="text-gray-600">
+                      <strong>CCI Interbancario:</strong> {paymentConfig.bankCci}
+                    </p>
+                  )}
                   <p className="text-gray-600">
-                    <strong>CCI Interbancario:</strong> 002-191-001234567089-12
-                  </p>
-                  <p className="text-gray-600">
-                    <strong>Titular:</strong> Colección Creciendo Juntos S.A.C.
+                    <strong>Titular:</strong> {paymentConfig.bankHolder || 'Colección Creciendo Juntos S.A.C.'}
                   </p>
                 </div>
 

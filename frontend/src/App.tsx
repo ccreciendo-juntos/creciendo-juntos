@@ -1942,6 +1942,7 @@ export default function App() {
               cart={cart}
               checkoutNotes={checkoutNotes}
               isAuthenticated={Boolean(user)}
+              paymentConfig={landingConfig}
               onUpdateQuantity={handleUpdateCartQuantity}
               onRemoveItem={(itemId) => setCart(cart.filter(i => i.id !== itemId))}
               onNotesChange={setCheckoutNotes}
@@ -2110,6 +2111,9 @@ export default function App() {
                   {adminTab === 'orders' && (
                     <AdminOrdersManager
                       orders={orders}
+                      landingConfig={landingConfig}
+                      onSaveLandingConfig={(next) => setLandingConfig(next)}
+                      onImageUpload={handleImageUpload}
                       onRefresh={fetchAdminOrders}
                       onMetricsRefresh={fetchAdminMetrics}
                     />
