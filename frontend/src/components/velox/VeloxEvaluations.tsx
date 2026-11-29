@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { Save, Download, Upload, Search, CheckCircle2 } from 'lucide-react';
+import { Save, Download, Upload, Search, CheckCircle2, Maximize2, Minimize2 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import type { StudentRecord, GradeValue } from './types';
 import { 
@@ -33,6 +33,7 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
 }) => {
   const [bimestre, setBimestre] = useState<'I' | 'II' | 'III' | 'IV'>('IV');
   const [searchQuery, setSearchQuery] = useState('');
+  const [isExpanded, setIsExpanded] = useState(false);
   const [showTransversals, setShowTransversals] = useState(true);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState(false);
 
@@ -85,17 +86,18 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
     });
   }, [students, selectedGrade, selectedSection, searchQuery]);
 
-  // Calculate progress (% of students with at least one evaluation)
+  // Calculate progress (% of non-exempt students with at least one evaluation)
   const progressStats = useMemo(() => {
-    if (filteredStudents.length === 0) return { percent: 0, count: 0, total: 0 };
+    const evaluable = filteredStudents.filter(st => !st.isExempt);
+    if (evaluable.length === 0) return { percent: 0, count: 0, total: 0 };
     let evaluatedCount = 0;
-    filteredStudents.forEach(st => {
+    evaluable.forEach(st => {
       const stGrades = grades[st.id] || {};
       const hasAny = Object.values(stGrades).some(g => g !== '');
       if (hasAny) evaluatedCount++;
     });
-    const percent = Math.round((evaluatedCount / filteredStudents.length) * 100);
-    return { percent, count: evaluatedCount, total: filteredStudents.length };
+    const percent = Math.round((evaluatedCount / evaluable.length) * 100);
+    return { percent, count: evaluatedCount, total: evaluable.length };
   }, [filteredStudents, grades]);
 
   // Update a single cell grade
@@ -299,7 +301,7 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
   }, [students, selectedGrade, selectedSection]);
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className={isExpanded ? 'fixed inset-0 z-50 bg-slate-50 p-4 sm:p-6 overflow-y-auto space-y-4 animate-fade-in' : 'space-y-6 animate-fade-in'}>
       {/* Top Header & Actions Bar (Matching Image 2) */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
         <div>
@@ -438,7 +440,7 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
           <span className="text-xs font-extrabold text-blue-700">{progressStats.percent}% ({progressStats.count} de {progressStats.total} est.)</span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-600 select-none">
             <input 
               type="checkbox" 
@@ -448,47 +450,55 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
             />
             Mostrar Competencias Transversales (TIC y Autonomía)
           </label>
+          <button
+            type="button"
+            onClick={() => setIsExpanded(prev => !prev)}
+            className="btn bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
+          >
+            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isExpanded ? 'Vista Normal' : 'Expandir Área (Ver Todas)'}
+          </button>
         </div>
       </div>
 
       {/* EVALUATION SPREADSHEET MATRIX (Exact mirror of Velox reference) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto max-h-[70vh] no-scrollbar">
+        <div className={`overflow-x-auto ${isExpanded ? 'max-h-[75vh]' : 'max-h-[70vh]'}`}>
           <table ref={tableRef} className="w-full border-collapse text-xs select-none">
             <thead>
               {/* LEVEL 1 HEADER: Competencies and Major Categories */}
-              <tr className="text-white text-center font-extrabold text-[11px] uppercase tracking-wide">
-                <th className="bg-[#1e3a8a] text-white px-4 py-3 sticky left-0 z-20 min-w-[240px] text-left border-r border-blue-900 shadow-md">
+              <tr className="text-white text-center font-extrabold text-[10px] uppercase tracking-wide">
+                <th className="bg-[#1e3a8a] text-white px-3 py-2.5 sticky left-0 z-20 min-w-[190px] text-left border-r border-blue-900 shadow-md">
                   LISTA MAESTRA DE ESTUDIANTES
                 </th>
 
                 {/* Competencia 1: Construye su identidad */}
-                <th colSpan={3} className="bg-[#2563eb] px-3 py-2.5 border-r border-blue-400">
-                  <div className="line-clamp-2 max-w-[280px] mx-auto text-[10px] leading-tight">
-                    CONSTRUYE SU IDENTIDAD COMO PERSONA HUMANA, AMADA POR DIOS...
+                <th colSpan={3} className="bg-[#2563eb] px-2 py-2 border-r border-blue-400">
+                  <div className="line-clamp-2 max-w-[200px] mx-auto text-[10px] leading-tight">
+                    CONSTRUYE SU IDENTIDAD...
                   </div>
                 </th>
 
                 {/* Competencia 2: Asume la experiencia */}
-                <th colSpan={3} className="bg-[#ea580c] px-3 py-2.5 border-r border-orange-400">
-                  <div className="line-clamp-2 max-w-[280px] mx-auto text-[10px] leading-tight">
-                    ASUME LA EXPERIENCIA DEL ENCUENTRO PERSONAL Y COMUNITARIO CON DIOS...
+                <th colSpan={3} className="bg-[#ea580c] px-2 py-2 border-r border-orange-400">
+                  <div className="line-clamp-2 max-w-[200px] mx-auto text-[10px] leading-tight">
+                    ASUME LA EXPERIENCIA...
                   </div>
                 </th>
 
                 {/* Columna LOGRO FINAL */}
-                <th rowSpan={2} className="bg-[#f97316] text-white px-3 py-2 font-black text-center min-w-[70px] border-r border-orange-600 shadow-sm">
+                <th rowSpan={2} className="bg-[#f97316] text-white px-2 py-2 font-black text-center min-w-[56px] border-r border-orange-600 shadow-sm">
                   LOGRO FINAL
                 </th>
 
                 {/* Transversales */}
                 {showTransversals && (
                   <>
-                    <th colSpan={5} className="bg-[#475569] px-3 py-2 border-r border-slate-600 text-[10px]">
-                      SE DESENVUELVE EN ENTORNOS VIRTUALES GENERADOS POR LAS TIC
+                    <th colSpan={5} className="bg-[#475569] px-2 py-2 border-r border-slate-600 text-[10px]">
+                      ENTORNOS VIRTUALES (TIC)
                     </th>
-                    <th colSpan={4} className="bg-[#334155] px-3 py-2 border-r border-slate-600 text-[10px]">
-                      GESTIONA SU APRENDIZAJE DE MANERA AUTÓNOMA
+                    <th colSpan={4} className="bg-[#334155] px-2 py-2 border-r border-slate-600 text-[10px]">
+                      APRENDIZAJE AUTÓNOMO
                     </th>
                   </>
                 )}
@@ -496,46 +506,46 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
 
               {/* LEVEL 2 HEADER: Capacities + Logro Columns */}
               <tr className="bg-slate-100 text-slate-800 text-center font-bold text-[9px] uppercase border-b border-slate-300">
-                <th className="bg-slate-200 sticky left-0 z-20 px-4 py-2 text-left text-slate-700 border-r border-slate-300">
+                <th className="bg-slate-200 sticky left-0 z-20 px-3 py-2 text-left text-slate-700 border-r border-slate-300">
                   N° • APELLIDOS Y NOMBRES
                 </th>
 
                 {/* C1 Capacities */}
-                <th className="p-1.5 w-[75px] bg-blue-50 text-blue-950 border-r border-slate-200 font-semibold" title="Conoce a Dios y asume su identidad religiosa y espiritual">
-                  <div className="line-clamp-3 leading-tight">Conoce a Dios...</div>
+                <th className="p-1 w-[52px] bg-blue-50 text-blue-950 border-r border-slate-200 font-semibold" title="Conoce a Dios y asume su identidad religiosa y espiritual">
+                  <div className="line-clamp-2 leading-tight">Conoce a Dios</div>
                 </th>
-                <th className="p-1.5 w-[75px] bg-blue-50 text-blue-950 border-r border-slate-200 font-semibold" title="Cultiva y valora las manifestaciones religiosas">
-                  <div className="line-clamp-3 leading-tight">Cultiva y valora...</div>
+                <th className="p-1 w-[52px] bg-blue-50 text-blue-950 border-r border-slate-200 font-semibold" title="Cultiva y valora las manifestaciones religiosas">
+                  <div className="line-clamp-2 leading-tight">Cultiva</div>
                 </th>
-                <th className="p-1.5 w-[65px] bg-blue-100 text-blue-900 border-r-2 border-blue-400 font-black">
+                <th className="p-1 w-[54px] bg-blue-100 text-blue-900 border-r-2 border-blue-400 font-black">
                   LOGRO C1
                 </th>
 
                 {/* C2 Capacities */}
-                <th className="p-1.5 w-[75px] bg-orange-50 text-orange-950 border-r border-slate-200 font-semibold" title="Transforma su entorno desde el encuentro con Dios">
-                  <div className="line-clamp-3 leading-tight">Transforma entorno...</div>
+                <th className="p-1 w-[52px] bg-orange-50 text-orange-950 border-r border-slate-200 font-semibold" title="Transforma su entorno desde el encuentro con Dios">
+                  <div className="line-clamp-2 leading-tight">Transforma</div>
                 </th>
-                <th className="p-1.5 w-[75px] bg-orange-50 text-orange-950 border-r border-slate-200 font-semibold" title="Actúa coherentemente en razón de su fe">
-                  <div className="line-clamp-3 leading-tight">Actúa en fe...</div>
+                <th className="p-1 w-[52px] bg-orange-50 text-orange-950 border-r border-slate-200 font-semibold" title="Actúa coherentemente en razón de su fe">
+                  <div className="line-clamp-2 leading-tight">Actúa</div>
                 </th>
-                <th className="p-1.5 w-[65px] bg-orange-100 text-orange-900 border-r-2 border-orange-400 font-black">
+                <th className="p-1 w-[54px] bg-orange-100 text-orange-900 border-r-2 border-orange-400 font-black">
                   LOGRO C2
                 </th>
 
                 {/* Transversal 1 Capacities */}
                 {showTransversals && (
                   <>
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Personaliza</th>
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Gestiona</th>
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Interactúa</th>
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Crea obj.</th>
-                    <th className="p-1.5 w-[60px] bg-slate-200 font-black border-r border-slate-300">LOGRO</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Person.</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Gestiona</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Interac.</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Crea</th>
+                    <th className="p-1 w-[52px] bg-slate-200 font-black border-r border-slate-300">LOGRO</th>
 
                     {/* Transversal 2 Capacities */}
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Metas</th>
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Estrategias</th>
-                    <th className="p-1.5 w-[65px] bg-slate-50 border-r border-slate-200">Monitorea</th>
-                    <th className="p-1.5 w-[60px] bg-slate-200 font-black border-r border-slate-300">LOGRO</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Metas</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Estrat.</th>
+                    <th className="p-1 w-[52px] bg-slate-50 border-r border-slate-200">Monit.</th>
+                    <th className="p-1 w-[52px] bg-slate-200 font-black border-r border-slate-300">LOGRO</th>
                   </>
                 )}
               </tr>
@@ -595,56 +605,86 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
                         </div>
                       </td>
 
-                      {/* C1 Capacities Input Cells */}
-                      <td className="p-1 border-r border-slate-200 text-center">
-                        <GradeSelect 
-                          value={c1Cap1} 
-                          onChange={v => handleCellChange(st.id, 'rel_c1_cap1', v)} 
-                          onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c1_cap1')}
-                        />
-                      </td>
-                      <td className="p-1 border-r border-slate-200 text-center">
-                        <GradeSelect 
-                          value={c1Cap2} 
-                          onChange={v => handleCellChange(st.id, 'rel_c1_cap2', v)} 
-                          onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c1_cap2')}
-                        />
-                      </td>
-                      {/* Logro C1 Badge */}
-                      <td className="p-1 border-r-2 border-blue-400 text-center bg-blue-50/60">
-                        <span className={`inline-block w-8 py-1 rounded text-xs font-black ${getGradeBadgeClass(c1Logro)}`}>
-                          {c1Logro || '-'}
-                        </span>
-                      </td>
+                      {/* C1 Capacities Input Cells (or EXO if exempt) */}
+                      {st.isExempt ? (
+                        <>
+                          <td className="p-1 border-r border-slate-200 text-center bg-slate-100">
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-black text-[10px]">EXO</span>
+                          </td>
+                          <td className="p-1 border-r border-slate-200 text-center bg-slate-100">
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-black text-[10px]">EXO</span>
+                          </td>
+                          <td className="p-1 border-r-2 border-blue-400 text-center bg-slate-100">
+                            <span className="inline-block px-2 py-1 rounded bg-slate-200 text-slate-700 font-black text-[11px]">EXO</span>
+                          </td>
 
-                      {/* C2 Capacities Input Cells */}
-                      <td className="p-1 border-r border-slate-200 text-center">
-                        <GradeSelect 
-                          value={c2Cap1} 
-                          onChange={v => handleCellChange(st.id, 'rel_c2_cap1', v)} 
-                          onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c2_cap1')}
-                        />
-                      </td>
-                      <td className="p-1 border-r border-slate-200 text-center">
-                        <GradeSelect 
-                          value={c2Cap2} 
-                          onChange={v => handleCellChange(st.id, 'rel_c2_cap2', v)} 
-                          onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c2_cap2')}
-                        />
-                      </td>
-                      {/* Logro C2 Badge */}
-                      <td className="p-1 border-r-2 border-orange-400 text-center bg-orange-50/60">
-                        <span className={`inline-block w-8 py-1 rounded text-xs font-black ${getGradeBadgeClass(c2Logro)}`}>
-                          {c2Logro || '-'}
-                        </span>
-                      </td>
+                          <td className="p-1 border-r border-slate-200 text-center bg-slate-100">
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-black text-[10px]">EXO</span>
+                          </td>
+                          <td className="p-1 border-r border-slate-200 text-center bg-slate-100">
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-black text-[10px]">EXO</span>
+                          </td>
+                          <td className="p-1 border-r-2 border-orange-400 text-center bg-slate-100">
+                            <span className="inline-block px-2 py-1 rounded bg-slate-200 text-slate-700 font-black text-[11px]">EXO</span>
+                          </td>
 
-                      {/* LOGRO FINAL COLUMN */}
-                      <td className="p-1 border-r border-orange-500 text-center bg-orange-100/50">
-                        <span className={`inline-block w-9 py-1 rounded text-xs font-black shadow-xs ${getGradeBadgeClass(finalGrade)}`}>
-                          {finalGrade || '-'}
-                        </span>
-                      </td>
+                          <td className="p-1 border-r border-orange-500 text-center bg-slate-200/70">
+                            <span className="inline-block px-2 py-1 rounded bg-slate-300 text-slate-800 font-black text-[11px]">EXO</span>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="p-1 border-r border-slate-200 text-center">
+                            <GradeSelect 
+                              value={c1Cap1} 
+                              onChange={v => handleCellChange(st.id, 'rel_c1_cap1', v)} 
+                              onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c1_cap1')}
+                            />
+                          </td>
+                          <td className="p-1 border-r border-slate-200 text-center">
+                            <GradeSelect 
+                              value={c1Cap2} 
+                              onChange={v => handleCellChange(st.id, 'rel_c1_cap2', v)} 
+                              onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c1_cap2')}
+                            />
+                          </td>
+                          {/* Logro C1 Badge */}
+                          <td className="p-1 border-r-2 border-blue-400 text-center bg-blue-50/60">
+                            <span className={`inline-block w-8 py-1 rounded text-xs font-black ${getGradeBadgeClass(c1Logro)}`}>
+                              {c1Logro || '-'}
+                            </span>
+                          </td>
+
+                          {/* C2 Capacities Input Cells */}
+                          <td className="p-1 border-r border-slate-200 text-center">
+                            <GradeSelect 
+                              value={c2Cap1} 
+                              onChange={v => handleCellChange(st.id, 'rel_c2_cap1', v)} 
+                              onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c2_cap1')}
+                            />
+                          </td>
+                          <td className="p-1 border-r border-slate-200 text-center">
+                            <GradeSelect 
+                              value={c2Cap2} 
+                              onChange={v => handleCellChange(st.id, 'rel_c2_cap2', v)} 
+                              onPaste={e => handlePasteAcrossCells(e, idx, 'rel_c2_cap2')}
+                            />
+                          </td>
+                          {/* Logro C2 Badge */}
+                          <td className="p-1 border-r-2 border-orange-400 text-center bg-orange-50/60">
+                            <span className={`inline-block w-8 py-1 rounded text-xs font-black ${getGradeBadgeClass(c2Logro)}`}>
+                              {c2Logro || '-'}
+                            </span>
+                          </td>
+
+                          {/* LOGRO FINAL COLUMN */}
+                          <td className="p-1 border-r border-orange-500 text-center bg-orange-100/50">
+                            <span className={`inline-block w-9 py-1 rounded text-xs font-black shadow-xs ${getGradeBadgeClass(finalGrade)}`}>
+                              {finalGrade || '-'}
+                            </span>
+                          </td>
+                        </>
+                      )}
 
                       {/* Transversals */}
                       {showTransversals && (

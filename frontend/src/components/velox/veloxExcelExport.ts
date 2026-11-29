@@ -278,6 +278,9 @@ async function addSectionWorksheet(workbook: ExcelJS.Workbook, payload: ExcelSec
 
     let cPos = 3;
     const areaLogroRefs: string[] = [];
+    const isExempt = Boolean(student.isExempt);
+    const exoFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    const exoFont: Partial<ExcelJS.Font> = { bold: true, size: 8.5, name: 'Arial', color: { argb: 'FF475569' } };
 
     const writeStudentComps = (comps: typeof RELIGION_COMPETENCIES, isArea: boolean) => {
       comps.forEach((comp, idx) => {
@@ -286,27 +289,41 @@ async function addSectionWorksheet(workbook: ExcelJS.Workbook, payload: ExcelSec
         const capVals: GradeValue[] = [];
 
         comp.capacities.forEach((cap) => {
-          const val = stGrades[cap.id] || '';
-          capVals.push(val);
+          const val = isArea && isExempt ? 'EXO' : (stGrades[cap.id] || '');
+          if (!(isArea && isExempt)) {
+            capVals.push(val as GradeValue);
+          }
           const cell = row.getCell(cPos);
           cell.value = val;
           cell.alignment = alignCenter;
           cell.border = borderDottedV;
-          cell.font = { size: 8.5, bold: true, name: 'Arial' };
-          // Capacity input cells are unlocked so the teacher can enter/edit grades
-          cell.protection = { locked: false };
+          if (isArea && isExempt) {
+            cell.font = exoFont;
+            cell.fill = exoFill;
+            cell.protection = { locked: true };
+          } else {
+            cell.font = { size: 8.5, bold: true, name: 'Arial' };
+            // Capacity input cells are unlocked so the teacher can enter/edit grades
+            cell.protection = { locked: false };
+          }
           capRefs.push(`${colLetter(cPos)}${currentRow}`);
           cPos++;
         });
 
-        const avgVal = calculateCompetencyAverage(capVals);
         const logroCell = row.getCell(cPos);
-        const formula = buildLiteralAverageFormula(capRefs);
-        logroCell.value = { formula, result: avgVal || undefined };
+        if (isArea && isExempt) {
+          logroCell.value = 'EXO';
+          logroCell.font = exoFont;
+          logroCell.fill = exoFill;
+        } else {
+          const avgVal = calculateCompetencyAverage(capVals);
+          const formula = buildLiteralAverageFormula(capRefs);
+          logroCell.value = { formula, result: avgVal || undefined };
+          logroCell.font = { bold: true, size: 8.5, name: 'Arial' };
+          logroCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + hex } };
+        }
         logroCell.alignment = alignCenter;
-        logroCell.font = { bold: true, size: 8.5, name: 'Arial' };
         logroCell.border = borderThin;
-        logroCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + hex } };
         logroCell.protection = { locked: true };
 
         if (isArea) {
@@ -318,20 +335,26 @@ async function addSectionWorksheet(workbook: ExcelJS.Workbook, payload: ExcelSec
 
     writeStudentComps(RELIGION_COMPETENCIES, true);
 
-    // Logro Bimestral with Formula
-    const areaAvgs = RELIGION_COMPETENCIES.map((comp) =>
-      calculateCompetencyAverage(comp.capacities.map((cap) => stGrades[cap.id] || ''))
-    );
-    const finalGradeVal = calculateFinalGrade(areaAvgs);
+    // Logro Bimestral with Formula (or EXO if exonerated)
     const lbCell = row.getCell(cPos);
-    lbCell.value = {
-      formula: buildLiteralAverageFormula(areaLogroRefs),
-      result: finalGradeVal || undefined,
-    };
+    if (isExempt) {
+      lbCell.value = 'EXO';
+      lbCell.font = exoFont;
+      lbCell.fill = exoFill;
+    } else {
+      const areaAvgs = RELIGION_COMPETENCIES.map((comp) =>
+        calculateCompetencyAverage(comp.capacities.map((cap) => stGrades[cap.id] || ''))
+      );
+      const finalGradeVal = calculateFinalGrade(areaAvgs);
+      lbCell.value = {
+        formula: buildLiteralAverageFormula(areaLogroRefs),
+        result: finalGradeVal || undefined,
+      };
+      lbCell.font = { bold: true, size: 9, name: 'Arial' };
+      lbCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+    }
     lbCell.alignment = alignCenter;
-    lbCell.font = { bold: true, size: 9, name: 'Arial' };
     lbCell.border = borderThin;
-    lbCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
     lbCell.protection = { locked: true };
     cPos++;
 
@@ -421,12 +444,14 @@ async function addSectionWorksheet(workbook: ExcelJS.Workbook, payload: ExcelSec
     colOff = statsStartCol;
     compLogroCols.forEach((cInfo, cIdx) => {
       const compObj = allComps[cIdx];
+      const isAreaComp = cIdx < RELIGION_COMPETENCIES.length;
       const logroColL = colLetter(cInfo.logroCol);
       const totalCellRef = `${colLetter(colOff)}${totalRowIdx}`;
+      const evaluatedStudents = isAreaComp ? students.filter((s) => !s.isExempt) : students;
 
-      // Counts per scale
+      // Counts per scale (excluding EXO students for Religion competencies)
       const counts: Record<'C' | 'B' | 'A' | 'AD', number> = { C: 0, B: 0, A: 0, AD: 0 };
-      students.forEach((st) => {
+      evaluatedStudents.forEach((st) => {
         const stG = grades[st.id] || {};
         const avg = calculateCompetencyAverage(compObj.capacities.map((cap) => stG[cap.id] || ''));
         if (avg && (avg === 'C' || avg === 'B' || avg === 'A' || avg === 'AD')) {
@@ -436,7 +461,7 @@ async function addSectionWorksheet(workbook: ExcelJS.Workbook, payload: ExcelSec
 
       scales.forEach((sc) => {
         const countCellRef = `${colLetter(colOff)}${countRowIdx}`;
-        const pctVal = students.length > 0 ? counts[sc] / students.length : 0;
+        const pctVal = evaluatedStudents.length > 0 ? counts[sc] / evaluatedStudents.length : 0;
 
         // Percentage cell with formula
         const pctCell = worksheet.getCell(pctRowIdx, colOff);
@@ -464,13 +489,13 @@ async function addSectionWorksheet(workbook: ExcelJS.Workbook, payload: ExcelSec
         colOff++;
       });
 
-      // Total students merged cell with COUNTA formula
+      // Total evaluated students merged cell (excludes EXO)
       const startTotalCol = colOff - 4;
       worksheet.mergeCells(totalRowIdx, startTotalCol, totalRowIdx, colOff - 1);
       const totCell = worksheet.getCell(totalRowIdx, startTotalCol);
       totCell.value = {
-        formula: `COUNTA($B$${firstStudentRow}:$B$${lastStudentRow})`,
-        result: students.length,
+        formula: `COUNTA($B$${firstStudentRow}:$B$${lastStudentRow})-COUNTIF($${logroColL}$${firstStudentRow}:$${logroColL}$${lastStudentRow},"EXO")`,
+        result: evaluatedStudents.length,
       };
       totCell.alignment = alignCenter;
       totCell.font = { bold: true, size: 9, name: 'Arial' };

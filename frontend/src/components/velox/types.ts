@@ -22,6 +22,7 @@ export interface StudentRecord {
   section: string; // 'A', 'B', 'C'
   parentPhone?: string;
   status: 'active' | 'inactive';
+  isExempt?: boolean;
   avatarUrl?: string;
 }
 

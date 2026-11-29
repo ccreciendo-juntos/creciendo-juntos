@@ -28,7 +28,7 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
   selectedSection,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('active');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'exempt'>('active');
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState<StudentRecord | null>(null);
 
@@ -36,6 +36,7 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
   const [formDni, setFormDni] = useState('');
   const [formName, setFormName] = useState('');
   const [formPhone, setFormPhone] = useState('');
+  const [formExempt, setFormExempt] = useState(false);
 
   // Filter students
   const filteredStudents = useMemo(() => {
@@ -43,7 +44,11 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
       const matchClass = s.grade === selectedGrade && s.section === selectedSection;
       if (!matchClass) return false;
 
-      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (statusFilter === 'exempt') {
+        if (!s.isExempt) return false;
+      } else if (statusFilter !== 'all' && s.status !== statusFilter) {
+        return false;
+      }
 
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
@@ -56,6 +61,7 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
     setFormDni('');
     setFormName('');
     setFormPhone('');
+    setFormExempt(false);
     setEditingStudent(null);
     setShowAddModal(true);
   };
@@ -66,6 +72,7 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
     setFormDni(st.dni);
     setFormName(st.fullName);
     setFormPhone(st.parentPhone || '');
+    setFormExempt(Boolean(st.isExempt));
     setShowAddModal(true);
   };
 
@@ -79,7 +86,8 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
         ...editingStudent,
         dni: formDni.trim(),
         fullName: formName.trim().toUpperCase(),
-        parentPhone: formPhone.trim()
+        parentPhone: formPhone.trim(),
+        isExempt: formExempt,
       });
     } else {
       const newSt: StudentRecord = {
@@ -89,7 +97,8 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
         grade: selectedGrade,
         section: selectedSection,
         parentPhone: formPhone.trim(),
-        status: 'active'
+        status: 'active',
+        isExempt: formExempt,
       };
       onAddStudent(newSt);
     }
@@ -173,6 +182,7 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
             className="form-control text-xs font-semibold py-2.5 px-3 rounded-xl border border-slate-300 w-full bg-white focus:ring-2 focus:ring-blue-500 text-center"
           >
             <option value="active">Activos</option>
+            <option value="exempt">Exonerados (EXO)</option>
             <option value="inactive">Inactivos</option>
             <option value="all">Todos</option>
           </select>
@@ -216,9 +226,19 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
                       {st.parentPhone || '-'}
                     </td>
                     <td className="p-4 text-center">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                        Activo
-                      </span>
+                      <div className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                          Activo
+                        </span>
+                        {st.isExempt && (
+                          <span
+                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-200 text-slate-700"
+                            title="Exonerado de Educación Religiosa (EXO)"
+                          >
+                            EXO
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="p-4 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -316,6 +336,21 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
                   placeholder="Ej. 984512301"
                 />
               </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100/70 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={formExempt}
+                  onChange={(e) => setFormExempt(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
+                />
+                <div className="text-xs">
+                  <span className="font-bold text-slate-800 block">Exonerado de Educación Religiosa (EXO)</span>
+                  <span className="text-[11px] text-slate-500">
+                    Aparecerá automáticamente como <strong>EXO</strong> en Evaluaciones y Registro Auxiliar Excel sin afectar las estadísticas.
+                  </span>
+                </div>
+              </label>
 
               <div className="pt-2 flex justify-end gap-2">
                 <button
