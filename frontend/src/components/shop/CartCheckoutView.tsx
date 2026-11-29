@@ -7,11 +7,10 @@ import {
   ArrowLeft,
   Smartphone,
   Banknote,
-  CreditCard,
+  Building2,
   Upload,
   Check,
   Copy,
-  ShieldCheck,
   AlertCircle,
 } from 'lucide-react';
 import type { CartItem } from './types';
@@ -31,7 +30,7 @@ interface CartCheckoutViewProps {
     cb: (url: string) => void
   ) => void;
   onSubmitOrder: (payload: {
-    paymentMethod: 'yape' | 'cash' | 'card';
+    paymentMethod: 'yape' | 'cash' | 'transfer';
     voucherUrl?: string;
     operationCode?: string;
     extraNotes?: string;
@@ -57,13 +56,16 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
   onImageUpload,
   onSubmitOrder,
 }) => {
-  const [selectedMethod, setSelectedMethod] = useState<'yape' | 'cash' | 'card'>('yape');
+  const [selectedMethod, setSelectedMethod] = useState<'yape' | 'cash' | 'transfer'>('yape');
   const [yapeVoucher, setYapeVoucher] = useState('');
   const [yapeOpCode, setYapeOpCode] = useState('');
+  const [transferVoucher, setTransferVoucher] = useState('');
+  const [transferOpCode, setTransferOpCode] = useState('');
   const [cashPhone, setCashPhone] = useState('');
   const [cashAddress, setCashAddress] = useState('');
   const [cashChangeFor, setCashChangeFor] = useState('');
   const [copiedYape, setCopiedYape] = useState(false);
+  const [copiedBcp, setCopiedBcp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -75,6 +77,12 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
     navigator.clipboard?.writeText('987654321');
     setCopiedYape(true);
     setTimeout(() => setCopiedYape(false), 2000);
+  };
+
+  const handleCopyBcp = () => {
+    navigator.clipboard?.writeText('1911234567089');
+    setCopiedBcp(true);
+    setTimeout(() => setCopiedBcp(false), 2000);
   };
 
   const handleContinueToCheckout = () => {
@@ -101,6 +109,11 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
       return;
     }
 
+    if (selectedMethod === 'transfer' && !transferVoucher && !transferOpCode.trim()) {
+      setErrorMsg('Adjunta el voucher de transferencia o ingresa el número de operación bancaria.');
+      return;
+    }
+
     if (selectedMethod === 'cash' && !cashPhone.trim()) {
       setErrorMsg('Ingresa un número de teléfono / WhatsApp para coordinar el pago en efectivo.');
       return;
@@ -114,14 +127,26 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
       extraNotes = `[EFECTIVO] ${parts.join(' | ')}`;
     } else if (selectedMethod === 'yape' && yapeOpCode.trim()) {
       extraNotes = `[YAPE Op: ${yapeOpCode.trim()}]`;
+    } else if (selectedMethod === 'transfer' && transferOpCode.trim()) {
+      extraNotes = `[TRANSFERENCIA Op: ${transferOpCode.trim()}]`;
     }
 
     setIsSubmitting(true);
     try {
       await onSubmitOrder({
         paymentMethod: selectedMethod,
-        voucherUrl: selectedMethod === 'yape' ? yapeVoucher || undefined : undefined,
-        operationCode: selectedMethod === 'yape' ? yapeOpCode.trim() || undefined : undefined,
+        voucherUrl:
+          selectedMethod === 'yape'
+            ? yapeVoucher || undefined
+            : selectedMethod === 'transfer'
+            ? transferVoucher || undefined
+            : undefined,
+        operationCode:
+          selectedMethod === 'yape'
+            ? yapeOpCode.trim() || undefined
+            : selectedMethod === 'transfer'
+            ? transferOpCode.trim() || undefined
+            : undefined,
         extraNotes: extraNotes || undefined,
       });
     } finally {
@@ -359,21 +384,21 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedMethod('card');
+                  setSelectedMethod('transfer');
                   setErrorMsg(null);
                 }}
                 className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
-                  selectedMethod === 'card'
-                    ? 'border-primary bg-primary/5 shadow-sm'
+                  selectedMethod === 'transfer'
+                    ? 'border-blue-600 bg-blue-50/70 shadow-sm'
                     : 'border-gray-200 bg-white hover:border-gray-300'
                 }`}
               >
-                <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center shrink-0">
-                  <CreditCard className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="font-black text-sm text-gray-900">Tarjeta</p>
-                  <p className="text-[11px] text-gray-500">Aprobación Demo</p>
+                  <p className="font-black text-sm text-gray-900">Transferencia</p>
+                  <p className="text-[11px] text-gray-500">BCP / Interbancario</p>
                 </div>
               </button>
             </div>
@@ -566,23 +591,97 @@ export const CartCheckoutView: React.FC<CartCheckoutViewProps> = ({
               </div>
             )}
 
-            {/* CARD SANDBOX PANEL */}
-            {selectedMethod === 'card' && (
-              <div className="glass-panel p-6 space-y-4 bg-white rounded-2xl">
-                <div className="flex items-center gap-2 text-primary font-bold text-sm">
-                  <ShieldCheck className="w-5 h-5" />
-                  <span>Simulación de Pasarela Segura (Demo)</span>
+            {/* BANK TRANSFER PANEL */}
+            {selectedMethod === 'transfer' && (
+              <div className="glass-panel p-6 space-y-5 bg-white rounded-2xl border border-blue-100">
+                <div>
+                  <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white uppercase tracking-wider mb-1">
+                    Transferencia Bancaria
+                  </span>
+                  <h4 className="font-bold text-lg text-gray-800">
+                    Transfiere S/. {totalAmount.toFixed(2)} y adjunta tu constancia
+                  </h4>
                 </div>
-                <p className="text-xs text-gray-500 leading-relaxed">
-                  Simulación segura sin cargos reales. Los accesos a cursos digitales se habilitarán automáticamente al confirmar.
-                </p>
+
+                <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-100 space-y-2 text-xs">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="font-black text-sm text-gray-900">BCP Soles: 191-1234567-0-89</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyBcp}
+                      className="text-xs px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 font-bold hover:bg-blue-50 flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedBcp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedBcp ? 'Copiado' : 'Copiar Cuenta'}
+                    </button>
+                  </div>
+                  <p className="text-gray-600">
+                    <strong>CCI Interbancario:</strong> 002-191-001234567089-12
+                  </p>
+                  <p className="text-gray-600">
+                    <strong>Titular:</strong> Colección Creciendo Juntos S.A.C.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-gray-700">
+                      N° de Operación Bancaria (opcional si subes foto)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej. 48291045"
+                      className="form-control text-sm"
+                      value={transferOpCode}
+                      onChange={(e) => setTransferOpCode(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-gray-700">
+                      Voucher de Transferencia (JPG / PNG)
+                    </label>
+                    <label className="btn btn-secondary text-xs cursor-pointer flex items-center gap-1.5 w-full justify-center py-2.5">
+                      <Upload className="w-4 h-4" />
+                      {transferVoucher ? 'Cambiar Voucher' : 'Subir Voucher'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => onImageUpload(e, (url) => setTransferVoucher(url))}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {transferVoucher && (
+                  <div className="flex items-center justify-between gap-4 border p-3 bg-gray-50 rounded-xl">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={transferVoucher}
+                        alt="Voucher Transferencia"
+                        className="h-20 w-20 object-cover rounded-lg border"
+                      />
+                      <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
+                        <Check className="w-4 h-4" /> Voucher cargado y listo
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-xs text-rose-600 font-bold hover:underline cursor-pointer"
+                      onClick={() => setTransferVoucher('')}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  className="btn btn-primary w-full py-3 font-bold disabled:opacity-60"
+                  className="btn w-full py-3 font-black text-white bg-blue-600 hover:bg-blue-700 border-none disabled:opacity-60"
                   onClick={handleConfirmCheckout}
                 >
-                  {isSubmitting ? 'Procesando Tarjeta...' : `Pagar S/. ${totalAmount.toFixed(2)} con Tarjeta (Demo)`}
+                  {isSubmitting ? 'Registrando Transferencia...' : 'Confirmar Pago por Transferencia'}
                 </button>
               </div>
             )}

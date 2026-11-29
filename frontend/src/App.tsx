@@ -18,6 +18,12 @@ import { NovaClassworkManager } from './components/nova/NovaClassworkManager';
 import { CartCheckoutView } from './components/shop/CartCheckoutView';
 import { AdminOrdersManager } from './components/shop/AdminOrdersManager';
 import { UserOrdersSection } from './components/shop/UserOrdersSection';
+import {
+  ProductDetailModal,
+  type DetailModalProduct,
+  type BookDetailItem,
+  type CourseDetailItem,
+} from './components/shop/ProductDetailModal';
 import type { CartItem, OrderRecord } from './components/shop/types';
 
 // Interface types
@@ -117,6 +123,15 @@ export default function App() {
     }
   });
   const [checkoutNotes, setCheckoutNotes] = useState('');
+  const [detailProduct, setDetailProduct] = useState<DetailModalProduct | null>(null);
+  const [cartToast, setCartToast] = useState<string | null>(null);
+
+  const showCartToast = (message: string) => {
+    setCartToast(message);
+    setTimeout(() => {
+      setCartToast((prev) => (prev === message ? null : prev));
+    }, 4000);
+  };
 
   useEffect(() => {
     try {
@@ -353,14 +368,20 @@ export default function App() {
   };
 
   // Cart operations
-  const addToCart = (book: Book, format: 'digital' | 'physical') => {
+  const addToCart = (
+    book: { id: string; title: string; digital_price: number; physical_price: number; cover_url?: string },
+    format: 'digital' | 'physical',
+    qty: number = 1,
+    goToCart: boolean = false
+  ) => {
     const id = `${book.id}_${format}`;
     const price = format === 'digital' ? book.digital_price : book.physical_price;
+    const safeQty = format === 'digital' ? 1 : Math.max(1, qty);
     const exists = cart.find(item => item.id === id);
 
     if (exists) {
       if (format === 'physical') {
-        setCart(cart.map(item => item.id === id ? { ...item, quantity: item.quantity + 1 } : item));
+        setCart(cart.map(item => item.id === id ? { ...item, quantity: item.quantity + safeQty } : item));
       }
     } else {
       setCart([...cart, {
@@ -369,17 +390,25 @@ export default function App() {
         title: `${book.title} (${format === 'digital' ? 'Digital' : 'Físico'})`,
         type: format === 'digital' ? 'book_digital' : 'book_physical',
         price,
-        quantity: 1,
-        cover_url: book.cover_url
+        quantity: safeQty,
+        cover_url: book.cover_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=300&auto=format&fit=crop'
       }]);
     }
-    alert(`${book.title} agregado al carrito.`);
+    if (goToCart) {
+      setCurrentView('cart');
+    } else {
+      showCartToast(`${book.title} (${format === 'digital' ? 'Digital' : 'Físico'}) agregado al carrito.`);
+    }
   };
 
-  const addCourseToCart = (course: any) => {
+  const addCourseToCart = (course: any, goToCart: boolean = false) => {
     const exists = cart.find(item => item.id === course.id);
     if (exists) {
-      alert('Este curso ya está en su carrito.');
+      if (goToCart) {
+        setCurrentView('cart');
+      } else {
+        showCartToast('Este curso ya está en su carrito.');
+      }
       return;
     }
     setCart([...cart, {
@@ -389,9 +418,13 @@ export default function App() {
       type: 'course',
       price: course.price,
       quantity: 1,
-      cover_url: course.cover_url
+      cover_url: course.cover_url || 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?q=80&w=300&auto=format&fit=crop'
     }]);
-    alert(`${course.title} agregado al carrito.`);
+    if (goToCart) {
+      setCurrentView('cart');
+    } else {
+      showCartToast(`${course.title} agregado al carrito.`);
+    }
   };
 
   const handleUpdateCartQuantity = (itemId: string, delta: number) => {
@@ -407,7 +440,7 @@ export default function App() {
   };
 
   const handleCheckout = async (payload: {
-    paymentMethod: 'yape' | 'cash' | 'card';
+    paymentMethod: 'yape' | 'cash' | 'transfer';
     voucherUrl?: string;
     operationCode?: string;
     extraNotes?: string;
@@ -428,21 +461,6 @@ export default function App() {
 
     const { orderId, orderCode } = orderRes.data;
 
-    if (payload.paymentMethod === 'card') {
-      const cardRes = await request('/payments/card/checkout', 'POST', { orderId, cardNumber: '4111222233334444' });
-      if (cardRes.success) {
-        alert(`Pedido ${orderCode} pagado con tarjeta y aprobado con éxito.`);
-        setCart([]);
-        setCheckoutNotes('');
-        fetchMyOrders();
-        if (user && ['admin', 'super_admin'].includes(user.role)) fetchAdminOrders();
-        setCurrentView('dashboard');
-      } else {
-        alert(cardRes.error?.message || 'Error al procesar pago con tarjeta.');
-      }
-      return;
-    }
-
     const payRes = await request('/payments/manual', 'POST', {
       orderId,
       method: payload.paymentMethod,
@@ -454,7 +472,7 @@ export default function App() {
       alert(
         payload.paymentMethod === 'cash'
           ? `Pedido ${orderCode} registrado en efectivo. Un administrador confirmará la recepción del pago.`
-          : `Pedido ${orderCode} y comprobante Yape enviados con éxito. Esperando aprobación del administrador.`
+          : `Pedido ${orderCode} y comprobante enviados con éxito. Esperando aprobación del administrador.`
       );
       setCart([]);
       setCheckoutNotes('');
@@ -1295,14 +1313,41 @@ export default function App() {
                     }
                   ]
                   .filter(item => selectedProgramFilter === 'todos' || item.category === selectedProgramFilter)
-                  .map((item, idx) => (
-                    <div key={idx} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1.5 group flex flex-col justify-between">
+                  .map((item, idx) => {
+                    const matchedCourse =
+                      courses.find(c => c.title.toLowerCase().includes(item.title.split(' ')[0].toLowerCase())) ||
+                      courses[idx];
+                    const openCourseModal = () => {
+                      const detail: CourseDetailItem = {
+                        kind: 'course',
+                        id: matchedCourse?.id || `program_${idx}`,
+                        title: matchedCourse?.title || item.title,
+                        description: matchedCourse?.description || item.desc,
+                        price: matchedCourse?.price ?? item.price,
+                        duration_hours: matchedCourse?.duration_hours ?? (parseInt(item.hours, 10) || 120),
+                        cover_url: matchedCourse?.cover_url || item.img,
+                        badge: item.badge,
+                        minimum_score: matchedCourse?.minimum_score,
+                      };
+                      setDetailProduct(detail);
+                    };
+                    return (
+                    <div
+                      key={idx}
+                      onClick={openCourseModal}
+                      className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1.5 group flex flex-col justify-between cursor-pointer"
+                    >
                       <div>
                         <div className="relative h-48 w-full overflow-hidden bg-slate-100">
                           <span className={`absolute top-3 left-3 z-10 font-black text-[10px] px-3 py-1 rounded-md uppercase tracking-wider shadow-sm ${item.badgeBg}`}>
                             {item.badge}
                           </span>
-                          <img src={item.img} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                          <img
+                            src={item.img}
+                            alt={item.title}
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?q=80&w=400&auto=format&fit=crop'; }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
                           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/40 via-transparent to-transparent"></div>
                         </div>
                         <div className="p-5 space-y-3">
@@ -1325,15 +1370,20 @@ export default function App() {
                         <div className="text-lg font-black text-slate-900">
                           S/. {item.price.toFixed(2)}
                         </div>
-                        <button 
-                          onClick={() => { setAuthMode('register'); setShowAuthModal(true); }}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCourseModal();
+                          }}
                           className="bg-[#E11D48] hover:bg-[#BE123C] text-white px-5 py-2 rounded-full text-xs font-black shadow-md hover:shadow-lg transition-all cursor-pointer"
                         >
                           Inscribirme
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
 
@@ -1360,11 +1410,34 @@ export default function App() {
                   {[
                     { grade: 1, headerColor: 'bg-rose-600', title: '1° de Secundaria', verse: '"Dios creó los Cielos..." (Gén 1,1)', img: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=300&auto=format&fit=crop', digital: 35, physical: 65, discount: '-16%' },
                     { grade: 2, headerColor: 'bg-indigo-600', title: '2° de Secundaria', verse: '"Ustedes son mis amigos..." (Jn 15,14)', img: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?q=80&w=300&auto=format&fit=crop', digital: 35, physical: 65, discount: '-12%' },
-                    { grade: 3, headerColor: 'bg-teal-600', title: '3° de Secundaria', verse: '"Que todos sean uno..." (Jn 17,21)', img: 'https://images.unsplash.com/photo-1548623917-2fbf0f12c93b?q=80&w=300&auto=format&fit=crop', digital: 40, physical: 70, discount: 'PROMO' },
+                    { grade: 3, headerColor: 'bg-teal-600', title: '3° de Secundaria', verse: '"Que todos sean uno..." (Jn 17,21)', img: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?q=80&w=300&auto=format&fit=crop', digital: 40, physical: 70, discount: 'PROMO' },
                     { grade: 4, headerColor: 'bg-cyan-700', title: '4° de Secundaria', verse: '"Ven y sígueme" (Lc 5,27)', img: 'https://images.unsplash.com/photo-1509021436665-8f07dbf5bf1d?q=80&w=300&auto=format&fit=crop', digital: 40, physical: 70, discount: 'PROMO' },
                     { grade: 5, headerColor: 'bg-amber-600', title: '5° de Secundaria', verse: '"Ustedes son sal..." (Mt 5,13)', img: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=300&auto=format&fit=crop', digital: 45, physical: 75, discount: 'PROMO' }
-                  ].map(b => (
-                    <div key={b.grade} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1.5 flex flex-col justify-between group">
+                  ].map(b => {
+                    const found = books.find(item => item.grade === b.grade);
+                    const openBookModal = () => {
+                      const detail: BookDetailItem = {
+                        kind: 'book',
+                        id: found?.id || `book_grade_${b.grade}`,
+                        title: found?.title || b.title,
+                        subtitle: found?.subtitle || b.verse,
+                        grade: b.grade,
+                        description: found?.description,
+                        author: found?.author,
+                        isbn: found?.isbn,
+                        digital_price: found?.digital_price ?? b.digital,
+                        physical_price: found?.physical_price ?? b.physical,
+                        stock: found?.stock,
+                        cover_url: found?.cover_url || b.img,
+                      };
+                      setDetailProduct(detail);
+                    };
+                    return (
+                    <div
+                      key={b.grade}
+                      onClick={openBookModal}
+                      className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1.5 flex flex-col justify-between group cursor-pointer"
+                    >
                       <div>
                         {/* Header ribbon */}
                         <div className={`${b.headerColor} text-white px-3 py-1.5 flex justify-between items-center text-[11px] font-black tracking-wide`}>
@@ -1377,11 +1450,16 @@ export default function App() {
                           <span className="absolute top-2 right-2 bg-yellow-400 text-slate-950 text-[9px] font-black px-2 py-0.5 rounded-full z-10 shadow-sm">
                             DELIVERY GRATIS
                           </span>
-                          <img src={b.img} alt={b.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                          <img
+                            src={b.img}
+                            alt={b.title}
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=300&auto=format&fit=crop'; }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
                         </div>
 
                         <div className="p-3.5 space-y-1.5">
-                          <h5 className="font-extrabold text-sm text-slate-900 leading-snug">{b.title}</h5>
+                          <h5 className="font-extrabold text-sm text-slate-900 leading-snug group-hover:text-[#E11D48] transition-colors">{b.title}</h5>
                           <p className="text-[11px] text-amber-700 italic font-semibold line-clamp-1">{b.verse}</p>
                           <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-100">
                             <div>
@@ -1397,21 +1475,23 @@ export default function App() {
                       </div>
 
                       <div className="p-3 pt-0 grid grid-cols-2 gap-1.5">
-                        <button 
-                          onClick={() => {
-                            const found = books.find(item => item.grade === b.grade);
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
                             if (found) addToCart(found, 'digital');
-                            else alert(`Agregado formato digital de ${b.title}`);
+                            else openBookModal();
                           }}
                           className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-bold py-1.5 rounded-lg text-center cursor-pointer transition-colors"
                         >
                           DIGITAL
                         </button>
-                        <button 
-                          onClick={() => {
-                            const found = books.find(item => item.grade === b.grade);
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
                             if (found) addToCart(found, 'physical');
-                            else alert(`Agregado formato físico de ${b.title}`);
+                            else openBookModal();
                           }}
                           className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 text-[10px] font-black py-1.5 rounded-lg text-center cursor-pointer transition-colors"
                         >
@@ -1419,7 +1499,8 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
 
@@ -1702,16 +1783,28 @@ export default function App() {
                         DELIVERY GRATIS
                       </span>
 
-                      <div className="h-56 w-full overflow-hidden bg-gray-100 relative">
-                        <img src={book.cover_url} alt={book.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-4">
+                      <div
+                        className="h-56 w-full overflow-hidden bg-gray-100 relative cursor-pointer"
+                        onClick={() => setDetailProduct({ kind: 'book', ...book })}
+                      >
+                        <img
+                          src={book.cover_url}
+                          alt={book.title}
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=300&auto=format&fit=crop'; }}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-between p-4">
                           <span className="text-white text-xs font-semibold">ISBN: {book.isbn}</span>
+                          <span className="text-white text-xs font-bold bg-black/50 px-2.5 py-1 rounded-full">Ver detalle</span>
                         </div>
                       </div>
 
                       <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                        <div className="space-y-2">
-                          <h4 className="font-extrabold text-gray-800 text-sm leading-snug">{book.title}</h4>
+                        <div
+                          className="space-y-2 cursor-pointer"
+                          onClick={() => setDetailProduct({ kind: 'book', ...book })}
+                        >
+                          <h4 className="font-extrabold text-gray-800 text-sm leading-snug group-hover:text-primary transition-colors">{book.title}</h4>
                           <p className="text-xs text-accent-dark italic font-semibold">{book.subtitle}</p>
                           <p className="text-[11px] text-gray-500 line-clamp-3">{book.description}</p>
                         </div>
@@ -1795,25 +1888,35 @@ export default function App() {
                     .map(c => (
                       <div key={c.id} className="glass-panel flex flex-col h-full overflow-hidden hover:shadow-premium transition-all duration-300 group">
                         
-                        {/* Course Image with simulated Video Play Button */}
-                        <div className="h-44 w-full bg-slate-100 relative overflow-hidden">
-                          <img src={c.cover_url} alt={c.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                        {/* Course Image with Detail Modal Trigger */}
+                        <div
+                          className="h-44 w-full bg-slate-100 relative overflow-hidden cursor-pointer"
+                          onClick={() => setDetailProduct({ kind: 'course', ...c })}
+                        >
+                          <img
+                            src={c.cover_url}
+                            alt={c.title}
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?q=80&w=300&auto=format&fit=crop'; }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
                           <span className="absolute top-3 left-3 bg-green-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full z-10 uppercase">
                             {c.id === 'course_1' ? 'Nombramiento' : 'Ascenso'}
                           </span>
                           
-                          {/* Play video overlay from uploaded image */}
                           <div className="absolute inset-0 bg-black/30 flex items-center justify-center cursor-pointer group-hover:bg-black/45 transition-colors">
-                            <div className="w-12 h-12 rounded-full bg-white/90 flex items-center justify-center shadow-lg transform group-hover:scale-110 transition-transform">
-                              <span className="text-primary text-lg pl-0.5">▶</span>
-                            </div>
+                            <span className="bg-white/95 text-slate-900 text-xs font-black px-4 py-1.5 rounded-full shadow-lg transform group-hover:scale-105 transition-transform">
+                              Ver Detalle
+                            </span>
                           </div>
                         </div>
 
                         {/* Card Content */}
                         <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                          <div className="space-y-2">
-                            <h4 className="font-extrabold text-gray-800 text-sm leading-snug">{c.title}</h4>
+                          <div
+                            className="space-y-2 cursor-pointer"
+                            onClick={() => setDetailProduct({ kind: 'course', ...c })}
+                          >
+                            <h4 className="font-extrabold text-gray-800 text-sm leading-snug group-hover:text-primary transition-colors">{c.title}</h4>
                             <p className="text-xs text-gray-500 line-clamp-3 leading-relaxed">{c.description}</p>
                           </div>
                           <div className="border-t border-gray-100 pt-4">
@@ -3111,6 +3214,32 @@ export default function App() {
               </form>
             )}
           </div>
+        </div>
+      )}
+
+      {/* PRODUCT DETAIL MODAL */}
+      <ProductDetailModal
+        product={detailProduct}
+        onClose={() => setDetailProduct(null)}
+        onAddBook={(book, format, qty, goToCart) => addToCart(book, format, qty, goToCart)}
+        onAddCourse={(course, goToCart) => addCourseToCart(course, goToCart)}
+      />
+
+      {/* CART TOAST NOTIFICATION */}
+      {cartToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-3 animate-slide-up max-w-sm">
+          <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />
+          <span className="text-xs font-semibold flex-1">{cartToast}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setCartToast(null);
+              setCurrentView('cart');
+            }}
+            className="text-xs font-black bg-[#E11D48] hover:bg-[#BE123C] text-white px-3 py-1.5 rounded-xl shrink-0 cursor-pointer"
+          >
+            Ver Carrito ({cart.reduce((s, i) => s + i.quantity, 0)})
+          </button>
         </div>
       )}
 

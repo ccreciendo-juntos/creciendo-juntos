@@ -153,9 +153,16 @@ export const AdminOrdersManager: React.FC<AdminOrdersManagerProps> = ({
         </span>
       );
     }
-    if (method === 'card') {
+    if (method === 'transfer') {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">
+          <CreditCard className="w-3 h-3" /> Transferencia
+        </span>
+      );
+    }
+    if (method === 'card') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800">
           <CreditCard className="w-3 h-3" /> Tarjeta
         </span>
       );
@@ -257,7 +264,7 @@ export const AdminOrdersManager: React.FC<AdminOrdersManagerProps> = ({
           <option value="all">Todos los métodos</option>
           <option value="yape">Yape</option>
           <option value="cash">Efectivo</option>
-          <option value="card">Tarjeta</option>
+          <option value="transfer">Transferencia</option>
         </select>
       </div>
 
