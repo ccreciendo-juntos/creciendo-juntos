@@ -335,3 +335,46 @@ export const listTeacherResources = async (req: AuthenticatedRequest, res: Respo
     });
   }
 };
+
+// =========================================================================
+// CERTIFICATE TEMPLATE PERSISTENCE
+// =========================================================================
+
+export const getCertificateTemplate = async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    await ensureCmsAndResourceTables();
+    const row = await getOne(`SELECT config_json, updated_at FROM site_config WHERE id = 'certificate_template'`);
+    if (!row) {
+      return res.status(200).json({ success: true, data: null });
+    }
+    return res.status(200).json({ success: true, data: JSON.parse(row.config_json), updated_at: row.updated_at });
+  } catch (err) {
+    console.error('getCertificateTemplate error:', err);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Error al obtener la plantilla de certificado.' } });
+  }
+};
+
+export const updateCertificateTemplate = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    await ensureCmsAndResourceTables();
+    const config = req.body;
+    if (!config || typeof config !== 'object') {
+      return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Datos inválidos.' } });
+    }
+    const now = new Date().toISOString();
+    const jsonStr = JSON.stringify(config);
+    const existing = await getOne(`SELECT id FROM site_config WHERE id = 'certificate_template'`);
+    if (existing) {
+      await run(`UPDATE site_config SET config_json = ?, updated_at = ? WHERE id = 'certificate_template'`, [jsonStr, now]);
+    } else {
+      await run(`INSERT INTO site_config (id, config_json, updated_at) VALUES ('certificate_template', ?, ?)`, [jsonStr, now]);
+    }
+    if (req.user) {
+      await logAudit(req.user.id, 'UPDATE_CERT_TEMPLATE', 'site_config', 'certificate_template', req.ip || null);
+    }
+    return res.status(200).json({ success: true, data: config, message: 'Plantilla de certificado guardada correctamente.' });
+  } catch (err) {
+    console.error('updateCertificateTemplate error:', err);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Error al guardar la plantilla de certificado.' } });
+  }
+};

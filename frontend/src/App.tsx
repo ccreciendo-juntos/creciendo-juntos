@@ -7,7 +7,12 @@ import {
   Menu, X
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { jsPDF } from 'jspdf';
+import {
+  downloadCertificatePdf,
+  CertificateCard,
+  DEFAULT_CERT_TEMPLATE,
+  type CertTemplate,
+} from './components/certificates/CertificatePdfGenerator';
 import { request } from './services/api';
 import { TeacherVeloxDashboard } from './components/velox/TeacherVeloxDashboard';
 import { AdminUsersVelox } from './components/velox/AdminUsersVelox';
@@ -165,19 +170,15 @@ export default function App() {
   
   // Evaluation & Certificate State
   const [studentEnrollments, setStudentEnrollments] = useState<any[]>([]);
+  const [myCertificates, setMyCertificates] = useState<any[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<any>(null);
   const [verificationCode, setVerificationCode] = useState('');
-  const [verifiedCert, setVerifiedCert] = useState<any>(null);
+  const [verifiedCerts, setVerifiedCerts] = useState<any[]>([]);
 
   // --- NEW WORKSPACE STATES FOR EXTENDED FEATURES ---
   // Certificate Template Configuration
-  const [certTemplate, setCertTemplate] = useState({
-    borderColor: '#1a56db',
-    primaryColor: '#1a56db',
-    accentColor: '#d09a0a',
-    titleText: 'CERTIFICADO DE PARTICIPACIÓN',
-    footerText: 'Validado en tiempo real a través de la red perimetral de Cloudflare Pages & Supabase.'
-  });
+  const [certTemplate, setCertTemplate] = useState<CertTemplate>(DEFAULT_CERT_TEMPLATE);
+  const [savingCertTemplate, setSavingCertTemplate] = useState(false);
 
   // Book CRUD Modal State
   const [showBookModal, setShowBookModal] = useState(false);
@@ -241,6 +242,25 @@ export default function App() {
         localStorage.setItem('creciendo_landing_config', JSON.stringify(merged));
       }
     }).catch(() => {});
+    request('/certificate-template').then((res) => {
+      if (res.success && res.data) {
+        setCertTemplate({ ...DEFAULT_CERT_TEMPLATE, ...res.data });
+      }
+    }).catch(() => {});
+
+    // Check QR ?verify=CODE query param
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const verifyParam = params.get('verify');
+      if (verifyParam) {
+        setVerificationCode(verifyParam);
+        setCurrentView('verify-cert');
+        handleVerifyCert(verifyParam);
+      }
+    } catch {
+      // ignore
+    }
+
     if (token) {
       fetchCurrentUser();
     }
@@ -250,6 +270,7 @@ export default function App() {
   useEffect(() => {
     if (user) {
       fetchMyOrders();
+      fetchMyCertificates();
       if (user.role === 'admin' || user.role === 'super_admin') {
         fetchAdminMetrics();
         fetchAdminOrders();
@@ -332,6 +353,13 @@ export default function App() {
     }
   };
 
+  const fetchMyCertificates = async () => {
+    const res = await request('/certificates/my');
+    if (res.success && res.data) {
+      setMyCertificates(res.data);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await request('/auth/login', 'POST', loginForm);
@@ -368,13 +396,20 @@ export default function App() {
     setCurrentView('landing');
   };
 
-  const handleVerifyCert = async (code: string) => {
-    const res = await request(`/certificates/verify/${code}`);
+  const handleVerifyCert = async (rawCode: string) => {
+    const cleanCode = (rawCode || '').trim();
+    if (!cleanCode) {
+      uiDialog.alert({ title: 'Campo requerido', message: 'Ingrese el código del certificado o el DNI del participante.', variant: 'warning' });
+      return;
+    }
+    const res = await request(`/certificates/verify/${encodeURIComponent(cleanCode)}`);
     if (res.success && res.data) {
-      setVerifiedCert(res.data);
+      const allList = (res as any).all;
+      const list = Array.isArray(allList) && allList.length > 0 ? allList : [res.data];
+      setVerifiedCerts(list);
     } else {
-      setVerifiedCert(null);
-      uiDialog.alert({ title: 'Certificado no válido', message: 'Certificado no encontrado o inválido.', variant: 'warning' });
+      setVerifiedCerts([]);
+      uiDialog.alert({ title: 'Certificado no encontrado', message: res.error?.message || 'No se encontraron certificados con el código o DNI ingresado.', variant: 'warning' });
     }
   };
 
@@ -840,174 +875,7 @@ export default function App() {
     }
   };
 
-  // jsPDF Certificate generation
-  // jsPDF Certificate generation matching ACRECERTI (A4 Landscape)
-  const downloadPdfCertificate = async (cert: any) => {
-    const doc = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: 'a4'
-    });
-
-    // Cream background
-    doc.setFillColor(255, 254, 247);
-    doc.rect(0, 0, 297, 210, 'F');
-
-    // --- Corner stripes top-left ---
-    doc.setFillColor(11, 90, 117); // teal
-    doc.triangle(0, 0, 45, 0, 0, 45, 'F');
-
-    doc.setFillColor(196, 155, 60); // gold
-    doc.triangle(0, 45, 0, 52, 52, 0, 'F');
-    doc.triangle(0, 45, 45, 0, 52, 0, 'F');
-
-    doc.setFillColor(238, 230, 212); // beige
-    doc.triangle(0, 52, 0, 55, 55, 0, 'F');
-    doc.triangle(0, 52, 52, 0, 55, 0, 'F');
-
-    // --- Corner stripes bottom-right ---
-    doc.setFillColor(11, 90, 117);
-    doc.triangle(297, 210, 252, 210, 297, 165, 'F');
-
-    doc.setFillColor(196, 155, 60);
-    doc.triangle(297, 165, 297, 158, 245, 210, 'F');
-    doc.triangle(297, 165, 252, 210, 245, 210, 'F');
-
-    doc.setFillColor(238, 230, 212);
-    doc.triangle(297, 158, 297, 155, 242, 210, 'F');
-    doc.triangle(297, 158, 245, 210, 242, 210, 'F');
-
-    // Headers
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(16);
-    doc.setTextColor(196, 155, 60);
-    doc.text('Acreditación y Certificación', 148.5, 28, { align: 'center' });
-
-    doc.setFont('times', 'italic');
-    doc.setFontSize(13);
-    doc.setTextColor(55, 65, 81);
-    doc.text('La Dirección de Acreditación, OTORGA el presente:', 148.5, 38, { align: 'center' });
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(22);
-    doc.setTextColor(11, 90, 117);
-    doc.text('DIPLOMA DE RECONOCIMIENTO', 148.5, 52, { align: 'center' });
-
-    // Participant Name (times italic gold)
-    doc.setFont('times', 'italic');
-    doc.setFontSize(38);
-    doc.setTextColor(196, 155, 60);
-    const displayName = cert.student_name || cert.user_name || 'Participante';
-    doc.text(displayName, 148.5, 78, { align: 'center' });
-
-    // Gold centered line with diamond ornament
-    doc.setDrawColor(196, 155, 60);
-    doc.setLineWidth(0.5);
-    doc.line(98, 86, 142, 86);
-    doc.line(155, 86, 199, 86);
-    doc.setFillColor(196, 155, 60);
-    doc.triangle(148.5, 84, 146.5, 86, 150.5, 86, 'F');
-    doc.triangle(148.5, 88, 146.5, 86, 150.5, 86, 'F');
-
-    // Program label
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(11);
-    doc.setTextColor(75, 85, 99);
-    doc.text('Por haber completado satisfactoriamente el programa de:', 148.5, 98, { align: 'center' });
-
-    // Course Name
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(24);
-    doc.setTextColor(11, 90, 117);
-    doc.text(cert.course_title || 'Capacitación Docente', 148.5, 112, { align: 'center' });
-
-    // Hours & score details
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(11);
-    doc.setTextColor(75, 85, 99);
-    const scoreText = cert.score && cert.score > 0 ? cert.score.toFixed(1) : 'N/A';
-    const durationText = cert.hours || 120;
-    doc.text(`ha demostrado que cumple satisfactoriamente con los requisitos académicos con una duración`, 148.5, 128, { align: 'center' });
-    doc.text(`de ${durationText} horas académicas y obteniendo una calificación de ${scoreText}.`, 148.5, 134, { align: 'center' });
-
-    doc.setFontSize(8.5);
-    doc.setTextColor(107, 114, 128);
-    doc.text('Acreditado y respaldado oficialmente por ACRECERTI.', 148.5, 146, { align: 'center' });
-
-    const dateStr = cert.issued_at ? new Date(cert.issued_at).toLocaleDateString('es-PE') : new Date().toLocaleDateString('es-PE');
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`Emitido el: ${dateStr}`, 148.5, 152, { align: 'center' });
-
-    // Signatures lines and titles
-    doc.setDrawColor(156, 163, 175);
-    doc.setLineWidth(0.3);
-
-    // Left Signature
-    doc.line(35, 180, 95, 180);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(31, 41, 55);
-    doc.text('Dra. Virna López', 65, 184, { align: 'center' });
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(75, 85, 99);
-    doc.text('Presidenta', 65, 188, { align: 'center' });
-
-    // Right Signature
-    doc.line(202, 180, 262, 180);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(31, 41, 55);
-    doc.text('Nítida Carranza', 232, 184, { align: 'center' });
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(75, 85, 99);
-    doc.text('Directora Ejecutiva', 232, 188, { align: 'center' });
-
-    // QR Code Generation
-    const code = cert.certificate_code || `CERT-${Date.now().toString().slice(-6)}`;
-    const verifyUrl = `${window.location.origin}/verify-cert?code=${code}`;
-
-    try {
-      const qrDataUrl = await new Promise<string>((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          canvas.width = 150;
-          canvas.height = 150;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0);
-            resolve(canvas.toDataURL('image/jpeg'));
-          } else {
-            reject(new Error('Canvas context error'));
-          }
-        };
-        img.onerror = () => reject(new Error('QR Load error'));
-        img.src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verifyUrl)}`;
-      });
-
-      doc.addImage(qrDataUrl, 'JPEG', 138.5, 160, 20, 20);
-    } catch (qrErr) {
-      console.error('Failed to load QR code image in PDF:', qrErr);
-      doc.rect(138.5, 160, 20, 20);
-      doc.setFontSize(6);
-      doc.text('QR CODE', 148.5, 170, { align: 'center' });
-    }
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(11, 90, 117);
-    doc.text(`N° ACRE-${code.replace(/^CERT-/, '')}`, 148.5, 184, { align: 'center' });
-
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(5.5);
-    doc.setTextColor(156, 163, 175);
-    doc.text(`Validar: ${verifyUrl}`, 148.5, 187, { align: 'center' });
-
-    doc.save(`certificado_${code}.pdf`);
-  };
+  // Certificate PDF generation is handled by downloadCertificatePdf in ./components/certificates/CertificatePdfGenerator
 
   return (
     <div className="flex flex-col min-h-screen bg-gray-50 text-gray-900">
@@ -1050,7 +918,7 @@ export default function App() {
               { id: 'cursos', label: 'Cursos', action: () => { setCurrentView('landing'); setActiveHeaderNav('cursos'); setTimeout(() => document.getElementById('programas-preparacion')?.scrollIntoView({ behavior: 'smooth' }), 100); } },
               { id: 'libros', label: 'Cuadernos 1° a 5°', action: () => { setCurrentView('landing'); setActiveHeaderNav('libros'); setTimeout(() => document.getElementById('cuadernos-seccion')?.scrollIntoView({ behavior: 'smooth' }), 100); } },
               { id: 'simulacros', label: 'Simulacros', action: () => { setCurrentView('landing'); setActiveHeaderNav('simulacros'); setTimeout(() => document.getElementById('simulacros-seccion')?.scrollIntoView({ behavior: 'smooth' }), 100); } },
-              { id: 'certificados', label: 'Verificar Certificado', action: () => { setCurrentView('verify-cert'); setActiveHeaderNav('certificados'); setVerifiedCert(null); } },
+              { id: 'certificados', label: 'Verificar Certificado', action: () => { setCurrentView('verify-cert'); setActiveHeaderNav('certificados'); setVerifiedCerts([]); } },
               { id: 'testimonios', label: 'Testimonios', action: () => { setCurrentView('landing'); setActiveHeaderNav('testimonios'); setTimeout(() => document.getElementById('testimonios-seccion')?.scrollIntoView({ behavior: 'smooth' }), 100); } },
               { id: 'ayuda', label: 'Ayuda', action: () => setChatOpen(true) },
             ].map(item => (
@@ -1998,37 +1866,40 @@ export default function App() {
           )}
 
           {currentView === 'verify-cert' && (
-            <div className="max-w-2xl mx-auto animate-fade-in">
-              <div className="glass-panel p-8 text-center space-y-6">
+            <div className="max-w-3xl mx-auto animate-fade-in">
+              <div className="glass-panel p-8 text-center space-y-6 bg-white">
                 <Award className="w-16 h-16 text-primary mx-auto" />
                 <div className="space-y-2">
                   <h2 className="text-2xl font-black text-gray-800">Verificación Pública de Certificados</h2>
-                  <p className="text-sm text-gray-500">Ingrese el código único del certificado para verificar su autenticidad.</p>
+                  <p className="text-sm text-gray-500">
+                    Ingrese el <strong>código único del certificado</strong> o el <strong>número de DNI del participante</strong> para verificar su autenticidad y descargar el PDF oficial en formato A4 horizontal.
+                  </p>
                 </div>
-                <div className="flex gap-2">
+                <form
+                  className="flex flex-col sm:flex-row gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleVerifyCert(verificationCode);
+                  }}
+                >
                   <input 
                     type="text" 
-                    placeholder="Código de Certificado (ej. CERT-...)" 
-                    className="form-control"
+                    placeholder="Código (ej. CERT-...) o N° de DNI (8 dígitos)" 
+                    className="form-control flex-1"
                     value={verificationCode}
                     onChange={(e) => setVerificationCode(e.target.value)}
                   />
-                  <button className="btn btn-primarypx-6" onClick={() => handleVerifyCert(verificationCode)}>Verificar</button>
-                </div>
+                  <button type="submit" className="btn btn-primary px-6 font-bold">Verificar</button>
+                </form>
 
-                {verifiedCert && (
-                  <div className="glass-panel p-6 text-left bg-primary-light/35 border-l-4 border-primary space-y-3">
-                    <h3 className="font-bold text-lg text-primary-dark">Certificado Válido</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-gray-700">
-                      <p><strong>Participante:</strong> {verifiedCert.student_name}</p>
-                      <p><strong>Capacitación:</strong> {verifiedCert.course_title}</p>
-                      <p><strong>Horas Lectivas:</strong> {verifiedCert.hours} horas</p>
-                      <p><strong>Fecha Emisión:</strong> {new Date(verifiedCert.issued_at).toLocaleDateString()}</p>
-                      <p className="md:col-span-2"><strong>Estado:</strong> <span className="text-success font-bold">{verifiedCert.status.toUpperCase()}</span></p>
+                {verifiedCerts.length > 0 && (
+                  <div className="space-y-4 pt-2">
+                    <div className="text-xs font-bold text-emerald-700 text-left">
+                      Se {verifiedCerts.length === 1 ? 'encontró 1 certificado válido' : `encontraron ${verifiedCerts.length} certificados válidos`}:
                     </div>
-                    <button className="btn btn-secondary text-xs px-3 py-2 mt-4 flex items-center gap-1.5" onClick={() => downloadPdfCertificate(verifiedCert)}>
-                      <FileDown className="w-4 h-4" /> Descargar PDF Oficial
-                    </button>
+                    {verifiedCerts.map((vc) => (
+                      <CertificateCard key={vc.id || vc.certificate_code} cert={vc} template={certTemplate} />
+                    ))}
                   </div>
                 )}
               </div>
@@ -2214,31 +2085,117 @@ export default function App() {
                   )}
 
                   {adminTab === 'templates' && (
-                    <div className="glass-panel p-6 space-y-6 animate-fade-in max-w-2xl bg-white">
-                      <div>
-                        <h3 className="font-bold text-xl text-gray-800">Personalización de Plantilla de Certificados</h3>
-                        <p className="text-xs text-gray-500">Ajuste los colores y textos por defecto que se integrarán en la generación del PDF.</p>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fade-in">
+                      <div className="glass-panel p-6 space-y-5 bg-white">
+                        <div>
+                          <h3 className="font-bold text-xl text-gray-800">Personalización de Plantilla de Certificados</h3>
+                          <p className="text-xs text-gray-500">Ajuste los colores, firmas y textos que se integrarán en el PDF A4 horizontal.</p>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Color Borde / Institucional</label>
+                            <input type="color" className="w-full h-10 rounded border cursor-pointer" value={certTemplate.borderColor} onChange={(e) => setCertTemplate({ ...certTemplate, borderColor: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Color Nombre Cursiva / Detalle</label>
+                            <input type="color" className="w-full h-10 rounded border cursor-pointer" value={certTemplate.accentColor} onChange={(e) => setCertTemplate({ ...certTemplate, accentColor: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Color Título Principal</label>
+                            <input type="color" className="w-full h-10 rounded border cursor-pointer" value={certTemplate.primaryColor} onChange={(e) => setCertTemplate({ ...certTemplate, primaryColor: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Título Principal</label>
+                            <input type="text" className="form-control" value={certTemplate.titleText} onChange={(e) => setCertTemplate({ ...certTemplate, titleText: e.target.value })} />
+                          </div>
+                          <div className="form-group md:col-span-2">
+                            <label className="form-label text-xs font-bold">Institución Emisora</label>
+                            <input type="text" className="form-control" value={certTemplate.institutionName || ''} onChange={(e) => setCertTemplate({ ...certTemplate, institutionName: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Firmante 1 (Nombre)</label>
+                            <input type="text" className="form-control" value={certTemplate.signerName || ''} onChange={(e) => setCertTemplate({ ...certTemplate, signerName: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Firmante 1 (Cargo)</label>
+                            <input type="text" className="form-control" value={certTemplate.signerTitle || ''} onChange={(e) => setCertTemplate({ ...certTemplate, signerTitle: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Firmante 2 (Nombre)</label>
+                            <input type="text" className="form-control" value={certTemplate.secondSignerName || ''} onChange={(e) => setCertTemplate({ ...certTemplate, secondSignerName: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Firmante 2 (Cargo)</label>
+                            <input type="text" className="form-control" value={certTemplate.secondSignerTitle || ''} onChange={(e) => setCertTemplate({ ...certTemplate, secondSignerTitle: e.target.value })} />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label text-xs font-bold">Ciudad</label>
+                            <input type="text" className="form-control" value={certTemplate.city || ''} onChange={(e) => setCertTemplate({ ...certTemplate, city: e.target.value })} />
+                          </div>
+                          <div className="form-group md:col-span-2">
+                            <label className="form-label text-xs font-bold">Pie de página informativo</label>
+                            <textarea className="form-control h-16" value={certTemplate.footerText} onChange={(e) => setCertTemplate({ ...certTemplate, footerText: e.target.value })} />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-3 pt-2">
+                          <button
+                            type="button"
+                            className="btn btn-primary font-bold text-xs px-5 py-2.5"
+                            disabled={savingCertTemplate}
+                            onClick={async () => {
+                              setSavingCertTemplate(true);
+                              const res = await request('/admin/certificate-template', 'PUT', certTemplate);
+                              setSavingCertTemplate(false);
+                              if (res.success) {
+                                uiDialog.alert({
+                                  title: 'Plantilla Guardada',
+                                  message: 'Los cambios de la plantilla de certificados se guardaron y sincronizaron en toda la plataforma.',
+                                  variant: 'success',
+                                });
+                              } else {
+                                uiDialog.alert({
+                                  title: 'Error',
+                                  message: res.error?.message || 'No se pudo guardar la plantilla.',
+                                  variant: 'error',
+                                });
+                              }
+                            }}
+                          >
+                            {savingCertTemplate ? 'Guardando...' : 'Guardar Plantilla'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary font-bold text-xs px-4 py-2.5 flex items-center gap-1.5"
+                            onClick={() => downloadCertificatePdf({
+                              certificate_code: 'CERT-DEMO-2026',
+                              student_name: 'Juan Pérez',
+                              student_dni: '12345678',
+                              course_title: 'Capacitación Metodológica para Docentes de Educación Religiosa',
+                              hours: 40,
+                              issued_at: new Date().toISOString(),
+                              status: 'issued',
+                            }, certTemplate)}
+                          >
+                            <FileDown className="w-4 h-4" /> Probar PDF A4 Horizontal
+                          </button>
+                        </div>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="form-group">
-                          <label className="form-label text-xs font-bold">Color Borde Externo</label>
-                          <input type="color" className="w-full h-10 rounded border cursor-pointer" value={certTemplate.borderColor} onChange={(e) => setCertTemplate({ ...certTemplate, borderColor: e.target.value })} />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label text-xs font-bold">Color Detalle Elegante</label>
-                          <input type="color" className="w-full h-10 rounded border cursor-pointer" value={certTemplate.accentColor} onChange={(e) => setCertTemplate({ ...certTemplate, accentColor: e.target.value })} />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label text-xs font-bold">Color de Títulos</label>
-                          <input type="color" className="w-full h-10 rounded border cursor-pointer" value={certTemplate.primaryColor} onChange={(e) => setCertTemplate({ ...certTemplate, primaryColor: e.target.value })} />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label text-xs font-bold">Título Principal</label>
-                          <input type="text" className="form-control" value={certTemplate.titleText} onChange={(e) => setCertTemplate({ ...certTemplate, titleText: e.target.value })} />
-                        </div>
-                        <div className="form-group md:col-span-2">
-                          <label className="form-label text-xs font-bold">Pie de página informativo</label>
-                          <textarea className="form-control h-20" value={certTemplate.footerText} onChange={(e) => setCertTemplate({ ...certTemplate, footerText: e.target.value })} />
+
+                      <div className="space-y-4">
+                        <div className="glass-panel p-5 bg-white space-y-3">
+                          <h4 className="font-bold text-sm text-gray-700">Vista Previa en Vivo (A4 Horizontal)</h4>
+                          <CertificateCard
+                            cert={{
+                              certificate_code: 'CERT-DEMO-2026',
+                              student_name: 'Juan Pérez',
+                              student_dni: '12345678',
+                              course_title: 'Capacitación Metodológica para Docentes de Educación Religiosa',
+                              hours: 40,
+                              issued_at: new Date().toISOString(),
+                              status: 'issued',
+                            }}
+                            template={certTemplate}
+                          />
                         </div>
                       </div>
                     </div>
@@ -2652,12 +2609,24 @@ export default function App() {
                     </div>
                   }
                 />
-                <div className="mt-8">
+                <div className="mt-8 space-y-6">
                   <UserOrdersSection
                     orders={myOrdersList}
                     onRefresh={fetchMyOrders}
                     onImageUpload={handleImageUpload}
                   />
+                  {myCertificates.length > 0 && (
+                    <div className="space-y-4">
+                      <h3 className="font-bold text-xl text-gray-800 flex items-center gap-2">
+                        <Award className="w-5 h-5 text-amber-500" /> Mis Certificados de Capacitación
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {myCertificates.map((mc) => (
+                          <CertificateCard key={mc.id || mc.certificate_code} cert={mc} template={certTemplate} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 </>
               )}
@@ -2706,16 +2675,30 @@ export default function App() {
                             <div className="h-full bg-primary" style={{ width: `${se.progress}%` }} />
                           </div>
                         </div>
-                        <div className="mt-6">
+                        <div className="mt-6 space-y-2">
                           {se.progress >= 100 ? (
-                            <button className="btn btn-accent w-full" onClick={async () => {
+                            <button className="btn btn-accent w-full font-bold flex items-center justify-center gap-1.5" onClick={async () => {
                               const certRes = await request('/certificates/generate', 'POST', { enrollmentId: se.id });
                               if (certRes.success && certRes.data) {
+                                await fetchMyCertificates();
                                 setVerificationCode(certRes.data.certificate_code);
                                 handleVerifyCert(certRes.data.certificate_code);
-                                setCurrentView('verify-cert');
+                                await downloadCertificatePdf({
+                                  ...certRes.data,
+                                  student_name: user.name,
+                                  student_dni: user.document_number,
+                                  course_title: se.course_title,
+                                }, certTemplate);
+                              } else {
+                                uiDialog.alert({
+                                  title: 'No se pudo emitir certificado',
+                                  message: certRes.error?.message || 'Verifica que hayas completado el 100% del curso.',
+                                  variant: 'warning',
+                                });
                               }
-                            }}>Generar Certificado</button>
+                            }}>
+                              <FileDown className="w-4 h-4" /> Emitir / Descargar Certificado PDF
+                            </button>
                           ) : (
                             <button className="btn btn-primary w-full" onClick={async () => {
                               const res = await request(`/courses/${se.course_id}`);
@@ -2741,9 +2724,20 @@ export default function App() {
                       onGenerateCertificate={async (enrollmentId) => {
                         const certRes = await request('/certificates/generate', 'POST', { enrollmentId });
                         if (certRes.success && certRes.data) {
+                          await fetchMyCertificates();
                           setVerificationCode(certRes.data.certificate_code);
                           handleVerifyCert(certRes.data.certificate_code);
-                          setCurrentView('verify-cert');
+                          await downloadCertificatePdf({
+                            ...certRes.data,
+                            student_name: user.name,
+                            student_dni: user.document_number,
+                            course_title: selectedCourse.title,
+                          }, certTemplate);
+                          uiDialog.alert({
+                            title: '¡Certificado Emitido!',
+                            message: `Tu certificado ${certRes.data.certificate_code} se descargó en PDF A4 horizontal y quedó disponible en "Mis Certificados".`,
+                            variant: 'success',
+                          });
                         } else {
                           uiDialog.alert({
                             title: 'No se pudo emitir certificado',
@@ -2754,6 +2748,33 @@ export default function App() {
                       }}
                     />
                   )}
+
+                  {/* MIS CERTIFICADOS OBTENIDOS */}
+                  <div className="space-y-4 pt-6 border-t border-gray-200">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <h3 className="font-bold text-xl text-gray-800 flex items-center gap-2">
+                        <Award className="w-5 h-5 text-amber-500" /> Mis Certificados de Capacitación y Actualización
+                      </h3>
+                      <button
+                        type="button"
+                        className="btn btn-secondary text-xs font-semibold"
+                        onClick={fetchMyCertificates}
+                      >
+                        Actualizar
+                      </button>
+                    </div>
+                    {myCertificates.length === 0 ? (
+                      <div className="glass-panel p-6 text-center text-xs text-gray-500 bg-white">
+                        Aún no tienes certificados emitidos. Al completar el 100% de cualquier curso o capacitación, podrás emitir y descargar tu certificado oficial en PDF A4 horizontal.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {myCertificates.map((mc) => (
+                          <CertificateCard key={mc.id || mc.certificate_code} cert={mc} template={certTemplate} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Tareas y Evaluaciones del Alumno (Solo Estudiantes Institucionales) */}
                   {Boolean(user.is_institutional) && (
