@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  ShoppingCart, LogOut, Award, Plus, Trash2, 
-  Upload, Search, ArrowRight, QrCode, TrendingUp, Check, FileDown,
+  ShoppingCart, LogOut, Award, Plus, 
+  Upload, Search, ArrowRight, TrendingUp, FileDown,
   MessageSquare, Play, Star, CheckCircle, Flame, Phone,
   ChevronLeft, ChevronRight, ShieldCheck, Sparkles, Clock, 
   Menu, X
@@ -15,6 +15,10 @@ import { AdminLandingEditor } from './components/admin/AdminLandingEditor';
 import { AdminResourcesManager } from './components/admin/AdminResourcesManager';
 import { DEFAULT_LANDING_CONFIG, type LandingConfig } from './components/admin/landingConfig';
 import { NovaClassworkManager } from './components/nova/NovaClassworkManager';
+import { CartCheckoutView } from './components/shop/CartCheckoutView';
+import { AdminOrdersManager } from './components/shop/AdminOrdersManager';
+import { UserOrdersSection } from './components/shop/UserOrdersSection';
+import type { CartItem, OrderRecord } from './components/shop/types';
 
 // Interface types
 interface UserData {
@@ -45,15 +49,6 @@ interface Book {
   stock: number;
   cover_url: string;
   status: string;
-}
-
-interface CartItem {
-  id: string;
-  title: string;
-  type: 'book_digital' | 'book_physical' | 'course';
-  price: number;
-  quantity: number;
-  cover_url: string;
 }
 
 export default function App() {
@@ -112,13 +107,29 @@ export default function App() {
     return DEFAULT_LANDING_CONFIG;
   });
 
-  // Cart State
-  const [cart, setCart] = useState<CartItem[]>([]);
+  // Cart State (persisted in localStorage)
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('cj_cart');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [checkoutNotes, setCheckoutNotes] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cj_cart', JSON.stringify(cart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [cart]);
 
   // Dashboard & Operations State
   const [dashMetrics, setDashMetrics] = useState<any>(null);
-  const [orders, setOrders] = useState<any[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [myOrdersList, setMyOrdersList] = useState<OrderRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [classrooms, setClassrooms] = useState<any[]>([]);
   const [currentClassroom, setCurrentClassroom] = useState<any>(null);
@@ -173,10 +184,6 @@ export default function App() {
   const [activeModuleForLesson, setActiveModuleForLesson] = useState<string | null>(null);
   const [activeLessonToView, setActiveLessonToView] = useState<any | null>(null);
 
-  // Order validation rejection dialog
-  const [reviewOrder, setReviewOrder] = useState<any | null>(null);
-  const [rejectionReason, setRejectionReason] = useState('');
-
   // Classroom tabs for Docente
   const [classroomTab, setClassroomTab] = useState<'students' | 'materials' | 'assessments' | 'grading'>('students');
 
@@ -202,7 +209,6 @@ export default function App() {
   const [studentAssessments, setStudentAssessments] = useState<any[]>([]);
   const [activeAssessmentForStudent, setActiveAssessmentForStudent] = useState<any>(null);
   const [studentAnswers, setStudentAnswers] = useState<Record<string, string>>({});
-  const [yapeVoucher, setYapeVoucher] = useState('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?q=80&w=200&auto=format&fit=crop');
 
   // Load Initial Data
   useEffect(() => {
@@ -223,6 +229,7 @@ export default function App() {
   // Sync operations when user/role changes
   useEffect(() => {
     if (user) {
+      fetchMyOrders();
       if (user.role === 'admin' || user.role === 'super_admin') {
         fetchAdminMetrics();
         fetchAdminOrders();
@@ -233,6 +240,8 @@ export default function App() {
         fetchStudentCourses();
         fetchStudentAssessmentsList();
       }
+    } else {
+      setMyOrdersList([]);
     }
   }, [user]);
 
@@ -270,6 +279,13 @@ export default function App() {
     const res = await request('/admin/orders');
     if (res.success && res.data) {
       setOrders(res.data);
+    }
+  };
+
+  const fetchMyOrders = async () => {
+    const res = await request('/orders/my');
+    if (res.success && res.data) {
+      setMyOrdersList(res.data);
     }
   };
 
@@ -349,6 +365,7 @@ export default function App() {
     } else {
       setCart([...cart, {
         id,
+        productId: book.id,
         title: `${book.title} (${format === 'digital' ? 'Digital' : 'Físico'})`,
         type: format === 'digital' ? 'book_digital' : 'book_physical',
         price,
@@ -367,6 +384,7 @@ export default function App() {
     }
     setCart([...cart, {
       id: course.id,
+      productId: course.id,
       title: course.title,
       type: 'course',
       price: course.price,
@@ -376,35 +394,75 @@ export default function App() {
     alert(`${course.title} agregado al carrito.`);
   };
 
-  const handleCheckout = async (paymentMethod: 'card' | 'yape') => {
+  const handleUpdateCartQuantity = (itemId: string, delta: number) => {
+    setCart(prev =>
+      prev
+        .map(item => {
+          if (item.id !== itemId) return item;
+          const nextQty = item.quantity + delta;
+          return nextQty > 0 ? { ...item, quantity: nextQty } : null;
+        })
+        .filter(Boolean) as CartItem[]
+    );
+  };
+
+  const handleCheckout = async (payload: {
+    paymentMethod: 'yape' | 'cash' | 'card';
+    voucherUrl?: string;
+    operationCode?: string;
+    extraNotes?: string;
+  }) => {
     const items = cart.map(item => ({
-      id: item.id.split('_')[0],
+      id: item.productId || item.id.replace(/_(digital|physical)$/, ''),
       type: item.type,
       quantity: item.quantity
     }));
 
-    const orderRes = await request('/orders', 'POST', { items, notes: checkoutNotes });
-    if (orderRes.success && orderRes.data) {
-      const orderId = orderRes.data.orderId;
-      if (paymentMethod === 'card') {
-        const cardRes = await request('/payments/card/checkout', 'POST', { orderId, cardNumber: '4111222233334444' });
-        if (cardRes.success) {
-          alert('Pago con tarjeta aprobado con éxito. ¡Acceso a recursos habilitado!');
-          setCart([]);
-          setCurrentView('dashboard');
-        }
+    const combinedNotes = [checkoutNotes.trim(), payload.extraNotes].filter(Boolean).join(' | ');
+    const orderRes = await request('/orders', 'POST', { items, notes: combinedNotes || undefined });
+
+    if (!orderRes.success || !orderRes.data) {
+      alert(orderRes.error?.message || 'No se pudo crear el pedido. Verifique su sesión e intente nuevamente.');
+      return;
+    }
+
+    const { orderId, orderCode } = orderRes.data;
+
+    if (payload.paymentMethod === 'card') {
+      const cardRes = await request('/payments/card/checkout', 'POST', { orderId, cardNumber: '4111222233334444' });
+      if (cardRes.success) {
+        alert(`Pedido ${orderCode} pagado con tarjeta y aprobado con éxito.`);
+        setCart([]);
+        setCheckoutNotes('');
+        fetchMyOrders();
+        if (user && ['admin', 'super_admin'].includes(user.role)) fetchAdminOrders();
+        setCurrentView('dashboard');
       } else {
-        const payRes = await request('/payments/manual', 'POST', {
-          orderId,
-          method: 'yape',
-          voucherUrl: yapeVoucher
-        });
-        if (payRes.success) {
-          alert('Comprobante enviado con éxito. Esperando aprobación del administrador.');
-          setCart([]);
-          setCurrentView('dashboard');
-        }
+        alert(cardRes.error?.message || 'Error al procesar pago con tarjeta.');
       }
+      return;
+    }
+
+    const payRes = await request('/payments/manual', 'POST', {
+      orderId,
+      method: payload.paymentMethod,
+      voucherUrl: payload.voucherUrl,
+      operationCode: payload.operationCode
+    });
+
+    if (payRes.success) {
+      alert(
+        payload.paymentMethod === 'cash'
+          ? `Pedido ${orderCode} registrado en efectivo. Un administrador confirmará la recepción del pago.`
+          : `Pedido ${orderCode} y comprobante Yape enviados con éxito. Esperando aprobación del administrador.`
+      );
+      setCart([]);
+      setCheckoutNotes('');
+      fetchMyOrders();
+      if (user && ['admin', 'super_admin'].includes(user.role)) fetchAdminOrders();
+      setCurrentView('dashboard');
+    } else {
+      alert(payRes.error?.message || 'El pedido se creó pero hubo un error al registrar el pago.');
     }
   };
 
@@ -454,34 +512,6 @@ export default function App() {
       }
     } catch (err) {
       alert('Formato JSON inválido. Verifique la plantilla.');
-    }
-  };
-
-  // Admin Payment Approvals
-  const handleApprovePayment = async (payId: string) => {
-    const res = await request('/admin/payments/approve', 'PUT', { paymentId: payId });
-    if (res.success) {
-      alert('Pago aprobado.');
-      fetchAdminOrders();
-      fetchAdminMetrics();
-    }
-  };
-
-  const handleRejectPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reviewOrder) return;
-    const res = await request('/admin/payments/reject', 'PUT', {
-      paymentId: reviewOrder.payment_id || reviewOrder.id,
-      rejectionReason
-    });
-    if (res.success) {
-      alert('Pago rechazado y notificado.');
-      setReviewOrder(null);
-      setRejectionReason('');
-      fetchAdminOrders();
-      fetchAdminMetrics();
-    } else {
-      alert(res.error?.message || 'Error al rechazar pago.');
     }
   };
 
@@ -1803,107 +1833,23 @@ export default function App() {
             </div>
           )}
 
-          {currentView === 'cart' && (
-            <div className="space-y-8 animate-fade-in">
-              <h2 className="text-3xl font-black text-gray-800">Su Carrito de Compras</h2>
-              {cart.length === 0 ? (
-                <div className="text-center py-16 space-y-4">
-                  <ShoppingCart className="w-16 h-16 text-gray-300 mx-auto" />
-                  <p className="text-gray-500">Su carrito está vacío. ¡Explore nuestro catálogo!</p>
-                  <button className="btn btn-primary mt-4" onClick={() => setCurrentView('catalog')}>Ir al Catálogo</button>
-                </div>
-              ) : (
-                <div className="flex flex-col lg:flex-row gap-8">
-                  <div className="flex-1 space-y-4">
-                    {cart.map(item => (
-                      <div key={item.id} className="glass-panel flex gap-4 p-4 items-center justify-between">
-                        <img src={item.cover_url} alt={item.title} className="w-16 h-16 object-cover rounded-lg" />
-                        <div className="flex-1 pl-2">
-                          <h4 className="font-bold text-gray-800 text-sm">{item.title}</h4>
-                          <span className="text-sm font-bold text-primary">S/. {item.price.toFixed(2)}</span>
-                        </div>
-                        <button className="btn btn-secondary p-2 text-error hover:bg-error-light/30 border-none" onClick={() => setCart(cart.filter(i => i.id !== item.id))}>
-                          <Trash2 className="w-5 h-5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="w-full lg:w-96 glass-panel p-6 h-fit space-y-6">
-                    <h3 className="font-bold text-xl text-gray-800">Resumen del Pedido</h3>
-                    <div className="flex justify-between items-center border-b border-gray-100 pb-4">
-                      <span className="text-gray-500">Total:</span>
-                      <span className="text-2xl font-black text-primary">S/. {cart.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)}</span>
-                    </div>
-                    <textarea 
-                      placeholder="Notas adicionales para el envío o pedido..." 
-                      className="form-control h-20" 
-                      value={checkoutNotes}
-                      onChange={(e) => setCheckoutNotes(e.target.value)}
-                    />
-                    <button className="btn btn-primary w-full py-3" onClick={() => setCurrentView('checkout')}>Continuar al Checkout</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {currentView === 'checkout' && (
-            <div className="space-y-8 animate-fade-in">
-              <h2 className="text-3xl font-black text-gray-800">Checkout & Método de Pago</h2>
-              <div className="flex flex-col lg:flex-row gap-8">
-                <div className="flex-1 space-y-6">
-                  <h3 className="font-bold text-xl text-gray-800">Seleccione su método de pago</h3>
-                  
-                  {/* Tarjeta sandbox */}
-                  <div className="glass-panel p-6 space-y-4">
-                    <h4 className="font-bold text-lg text-gray-800">Pago Inmediato con Tarjeta de Crédito/Débito</h4>
-                    <p className="text-xs text-gray-500 leading-relaxed">Simulación segura sin cargos reales. Los accesos a libros digitales se habilitarán automáticamente.</p>
-                    <button className="btn btn-primary" onClick={() => handleCheckout('card')}>Pagar con Tarjeta (Demo)</button>
-                  </div>
-
-                  {/* Yape manual */}
-                  <div className="glass-panel p-6 space-y-4 bg-white rounded-2xl">
-                    <h4 className="font-bold text-lg text-gray-800">Pago Manual (Yape / Transferencia Bancaria)</h4>
-                    <p className="text-xs text-gray-500 leading-relaxed">Escanee el código QR Yape o transfiera a la cuenta BCP. Adjunte su comprobante de pago en imagen desde su dispositivo.</p>
-                    <div className="flex flex-col sm:flex-row gap-4 items-center bg-gray-50 p-4 rounded-xl border border-gray-100 justify-between">
-                      <div className="flex items-center gap-3">
-                        <QrCode className="w-12 h-12 text-gray-600 animate-pulse" />
-                        <div className="space-y-1">
-                          <p className="font-bold text-sm text-gray-800">YAPE: 987 654 321</p>
-                          <p className="text-2xs text-gray-400">Titular: Colección Creciendo Juntos S.A.C.</p>
-                          <p className="text-2xs text-gray-400">BCP: 191-1234567-0-89</p>
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-center gap-2 w-full sm:w-auto">
-                        <label className="btn btn-secondary text-xs cursor-pointer flex items-center gap-1.5 w-full justify-center">
-                          <Upload className="w-4 h-4" /> Seleccionar Comprobante
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, (url) => setYapeVoucher(url))} />
-                        </label>
-                        {yapeVoucher.startsWith('data:') ? (
-                          <span className="text-[10px] text-success font-bold flex items-center gap-0.5"><Check className="w-3.5 h-3.5" /> Cargado listo</span>
-                        ) : (
-                          <span className="text-[10px] text-gray-400">Formato: JPG, PNG</span>
-                        )}
-                      </div>
-                    </div>
-                    {yapeVoucher && (
-                      <div className="mt-2 flex justify-center border p-2 bg-gray-50 rounded-lg max-h-36 overflow-hidden">
-                        <img src={yapeVoucher} alt="Voucher" className="h-32 object-contain" />
-                      </div>
-                    )}
-                    <button className="btn btn-accent w-full font-black mt-2" onClick={() => handleCheckout('yape')}>Confirmar Envío de Pago</button>
-                  </div>
-                </div>
-
-                <div className="w-full lg:w-96 glass-panel p-6 h-fit space-y-4">
-                  <h3 className="font-bold text-xl text-gray-800">Total a pagar</h3>
-                  <div className="flex justify-between items-center text-xl font-bold text-primary">
-                    <span>Total:</span>
-                    <span>S/. {cart.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {(currentView === 'cart' || currentView === 'checkout') && (
+            <CartCheckoutView
+              mode={currentView}
+              cart={cart}
+              checkoutNotes={checkoutNotes}
+              isAuthenticated={Boolean(user)}
+              onUpdateQuantity={handleUpdateCartQuantity}
+              onRemoveItem={(itemId) => setCart(cart.filter(i => i.id !== itemId))}
+              onNotesChange={setCheckoutNotes}
+              onNavigate={(view) => setCurrentView(view)}
+              onRequireAuth={() => {
+                setAuthMode('login');
+                setShowAuthModal(true);
+              }}
+              onImageUpload={handleImageUpload}
+              onSubmitOrder={handleCheckout}
+            />
           )}
 
           {currentView === 'verify-cert' && (
@@ -2059,52 +2005,11 @@ export default function App() {
                   )}
 
                   {adminTab === 'orders' && (
-                    <div className="space-y-4 animate-fade-in">
-                      <h3 className="font-bold text-xl text-gray-800">Pedidos y Aprobación de Comprobantes</h3>
-                      <div className="glass-panel overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-primary-light border-b border-gray-200 text-sm font-semibold">
-                              <th className="p-4">Código</th>
-                              <th className="p-4">Cliente</th>
-                              <th className="p-4">Monto</th>
-                              <th className="p-4">Estado Pago</th>
-                              <th className="p-4">Acciones</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {orders.map(o => (
-                              <tr key={o.id} className="border-b border-gray-150 text-sm">
-                                <td className="p-4 font-bold">{o.order_code}</td>
-                                <td className="p-4">{o.user_name} ({o.user_email})</td>
-                                <td className="p-4 font-bold">S/. {o.total.toFixed(2)}</td>
-                                <td className="p-4">
-                                  <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                                    o.payment_status === 'paid' ? 'bg-success-light text-success' : o.payment_status === 'rejected' ? 'bg-error-light text-error' : 'bg-warning-light text-warning'
-                                  }`}>
-                                    {o.payment_status.toUpperCase()}
-                                  </span>
-                                </td>
-                                <td className="p-4">
-                                  <div className="flex gap-2">
-                                    {o.payment_status === 'validating' && (
-                                      <>
-                                        <button className="btn btn-primary text-xs px-3 py-1.5" onClick={() => handleApprovePayment(o.id)}>
-                                          Aprobar Pago
-                                        </button>
-                                        <button className="btn btn-accent text-xs px-3 py-1.5" onClick={() => { setReviewOrder(o); setRejectionReason(''); }}>
-                                          Rechazar / Revisar
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    <AdminOrdersManager
+                      orders={orders}
+                      onRefresh={fetchAdminOrders}
+                      onMetricsRefresh={fetchAdminMetrics}
+                    />
                   )}
 
                   {adminTab === 'courses' && (
@@ -2255,6 +2160,7 @@ export default function App() {
 
               {/* TEACHER VIEW (VELOX REGEVA 2026 - ÁREA EDUCACIÓN RELIGIOSA) */}
               {['docente', 'subdirector', 'auxiliar', 'admin_institucional'].includes(user.role) && (
+                <>
                 <TeacherVeloxDashboard
                   user={user}
                   onReturnToPlatform={() => setCurrentView('landing')}
@@ -2612,11 +2518,24 @@ export default function App() {
                     </div>
                   }
                 />
+                <div className="mt-8">
+                  <UserOrdersSection
+                    orders={myOrdersList}
+                    onRefresh={fetchMyOrders}
+                    onImageUpload={handleImageUpload}
+                  />
+                </div>
+                </>
               )}
 
               {/* STUDENT VIEW */}
               {user.role === 'estudiante' && (
                 <div className="space-y-8">
+                  <UserOrdersSection
+                    orders={myOrdersList}
+                    onRefresh={fetchMyOrders}
+                    onImageUpload={handleImageUpload}
+                  />
                   <h3 className="font-bold text-xl text-gray-800">Mis Cursos Matriculados</h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {studentEnrollments.map(se => (
@@ -3020,30 +2939,6 @@ export default function App() {
             </div>
 
             <button className="btn btn-primary w-full py-3" type="submit">Agregar Material</button>
-          </form>
-        </div>
-      )}
-
-      {/* MANUAL PAYMENT REVIEW MODAL */}
-      {reviewOrder && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-xs flex justify-center items-center z-50 p-4 animate-fade-in">
-          <form className="glass-panel w-full max-w-md max-h-[90vh] overflow-y-auto p-6 md:p-8 bg-white space-y-4 rounded-2xl shadow-premium relative animate-slide-up" onSubmit={handleRejectPayment}>
-            <div className="flex justify-between items-center pb-2 border-b border-gray-155">
-              <h3 className="font-extrabold text-xl text-gray-800 font-sans">Revisar Pago Manual</h3>
-              <button type="button" className="text-2xl font-light hover:text-gray-500 cursor-pointer" onClick={() => setReviewOrder(null)}>×</button>
-            </div>
-            <p className="text-xs text-gray-500">Monto: <strong>S/. {reviewOrder.total.toFixed(2)}</strong></p>
-            <div className="p-4 bg-gray-50 rounded-xl border flex justify-center max-h-56 overflow-hidden">
-              <img src={reviewOrder.voucher_url || 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?q=80&w=200&auto=format&fit=crop'} alt="Comprobante Yape" className="h-48 object-contain rounded border shadow-2xs" />
-            </div>
-            <div className="form-group">
-              <label className="form-label text-xs font-bold text-error">Motivo de Rechazo (si no es válido)</label>
-              <input type="text" className="form-control border-error text-xs" value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)} placeholder="Ej. El código de operación ya fue usado." />
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              <button type="button" className="btn btn-primary text-xs" onClick={() => { handleApprovePayment(reviewOrder.id); setReviewOrder(null); }}>Aprobar Pago</button>
-              <button type="submit" className="btn btn-accent bg-red-600 hover:bg-red-700 text-white border-none text-xs">Rechazar Pago</button>
-            </div>
           </form>
         </div>
       )}

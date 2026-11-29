@@ -5,7 +5,7 @@ import { setActiveDb } from './database/db';
 // Import Express controllers
 import { register, login, me, forgotPassword } from './controllers/auth.controller';
 import { listBooks, getBookDetails, createBook, updateBook, deleteBook } from './controllers/books.controller';
-import { createOrder, registerManualPayment, checkoutCard, approvePayment, rejectPayment, myOrders, listAllOrders, getOrderDetails } from './controllers/orders.controller';
+import { createOrder, registerManualPayment, checkoutCard, approvePayment, rejectPayment, updateDeliveryStatus, myOrders, listAllOrders, getOrderDetails } from './controllers/orders.controller';
 import { listCourses, getCourseDetails, createCourse, getStudentCourses, completeLesson, generateCertificate, verifyCertificatePublic, createModule, createLesson, updateCourse, deleteCourse, registerCourseParticipant, importCourseParticipants } from './controllers/courses.controller';
 import { createClassroom, listClassrooms, registerStudent, importStudents, getClassroomProgress, createAssessment, submitAssessment, gradeAssessment, getClassroomAssessments, getAssessmentDetails, getAssessmentSubmissions, getStudentAssessments } from './controllers/classrooms.controller';
 import { getAdminMetrics, getAuditLogs } from './controllers/reports.controller';
@@ -181,6 +181,7 @@ app.post('/api/v1/payments/manual', expressToHono(registerManualPayment, true));
 app.post('/api/v1/payments/card/checkout', expressToHono(checkoutCard, true));
 
 app.get('/api/v1/admin/orders', expressToHono(listAllOrders, true, ['admin', 'super_admin']));
+app.put('/api/v1/admin/orders/:id/delivery', expressToHono(updateDeliveryStatus, true, ['admin', 'super_admin']));
 app.put('/api/v1/admin/payments/approve', expressToHono(approvePayment, true, ['admin', 'super_admin']));
 app.put('/api/v1/admin/payments/reject', expressToHono(rejectPayment, true, ['admin', 'super_admin']));
 

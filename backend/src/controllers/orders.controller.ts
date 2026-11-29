@@ -122,21 +122,36 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
 };
 
 export const registerManualPayment = async (req: AuthenticatedRequest, res: Response) => {
-  const { orderId, method, voucherUrl } = req.body;
+  const { orderId, method, voucherUrl, operationCode } = req.body;
 
-  if (!orderId || !method || !voucherUrl) {
+  const allowedMethods = ['yape', 'cash', 'transfer'];
+  if (!orderId || !method || !allowedMethods.includes(method)) {
     return res.status(400).json({
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'Pedido, método de pago y comprobante son requeridos.' }
+      error: { code: 'VALIDATION_ERROR', message: 'Pedido y método de pago válido (yape, cash, transfer) son requeridos.' }
+    });
+  }
+
+  if ((method === 'yape' || method === 'transfer') && !voucherUrl && !operationCode) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Para pagos con Yape o transferencia debe adjuntar el comprobante o número de operación.' }
     });
   }
 
   try {
-    const order = await getOne(`SELECT total, payment_status FROM orders WHERE id = ?`, [orderId]);
+    const order = await getOne(`SELECT id, user_id, total, payment_status FROM orders WHERE id = ?`, [orderId]);
     if (!order) {
       return res.status(404).json({
         success: false,
         error: { code: 'ORDER_NOT_FOUND', message: 'El pedido especificado no existe.' }
+      });
+    }
+
+    if (order.user_id !== req.user?.id && !['admin', 'super_admin'].includes(req.user?.role || '')) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'No tiene permisos para registrar pagos en este pedido.' }
       });
     }
 
@@ -147,14 +162,15 @@ export const registerManualPayment = async (req: AuthenticatedRequest, res: Resp
       });
     }
 
-    const paymentId = `pay_${Date.now()}`;
+    const paymentId = `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const now = new Date().toISOString();
+    const txRef = operationCode ? String(operationCode).trim() : (method === 'cash' ? 'EFECTIVO-CONTRAENTREGA' : null);
 
     // Register Payment in 'validating' state
     await run(
       `INSERT INTO payments (id, order_id, method, amount, status, voucher_url, transaction_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'validating', ?, null, ?, ?)`,
-      [paymentId, orderId, method, order.total, voucherUrl, now, now]
+       VALUES (?, ?, ?, ?, 'validating', ?, ?, ?, ?)`,
+      [paymentId, orderId, method, order.total, voucherUrl || null, txRef, now, now]
     );
 
     // Update Order payment status to 'validating'
@@ -164,8 +180,10 @@ export const registerManualPayment = async (req: AuthenticatedRequest, res: Resp
 
     return res.status(200).json({
       success: true,
-      message: 'Comprobante registrado con éxito. Su pago está en proceso de validación.',
-      data: { paymentId, status: 'validating' }
+      message: method === 'cash'
+        ? 'Pedido en efectivo registrado. Un administrador confirmará la recepción del pago.'
+        : 'Comprobante registrado con éxito. Su pago está en proceso de validación.',
+      data: { paymentId, status: 'validating', method }
     });
   } catch (err) {
     console.error('Payment registration error:', err);
@@ -239,34 +257,66 @@ export const checkoutCard = async (req: AuthenticatedRequest, res: Response) => 
 };
 
 export const approvePayment = async (req: AuthenticatedRequest, res: Response) => {
-  const { paymentId } = req.body;
+  const { paymentId, orderId } = req.body;
 
   try {
-    const payment = await getOne(`SELECT * FROM payments WHERE id = ?`, [paymentId]);
-    if (!payment) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'PAYMENT_NOT_FOUND', message: 'Pago no encontrado.' }
-      });
+    let payment = paymentId
+      ? await getOne(`SELECT * FROM payments WHERE id = ?`, [paymentId])
+      : null;
+
+    if (!payment && (orderId || paymentId)) {
+      const lookupOrderId = orderId || paymentId;
+      payment = await getOne(
+        `SELECT * FROM payments WHERE order_id = ? ORDER BY created_at DESC LIMIT 1`,
+        [lookupOrderId]
+      );
     }
 
     const now = new Date().toISOString();
     const adminId = req.user?.id;
+    let targetOrderId = payment?.order_id || orderId;
+    let targetPaymentId = payment?.id;
 
-    // Approve Payment
-    await run(
-      `UPDATE payments
-       SET status = 'approved', reviewed_by = ?, reviewed_at = ?, updated_at = ?
-       WHERE id = ?`,
-      [adminId, now, now, paymentId]
-    );
+    if (!payment && targetOrderId) {
+      const existingOrder = await getOne(`SELECT * FROM orders WHERE id = ?`, [targetOrderId]);
+      if (!existingOrder) {
+        return res.status(404).json({
+          success: false,
+          error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' }
+        });
+      }
+      targetPaymentId = `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      await run(
+        `INSERT INTO payments (id, order_id, method, amount, status, reviewed_by, reviewed_at, created_at, updated_at)
+         VALUES (?, ?, 'cash', ?, 'approved', ?, ?, ?, ?)`,
+        [targetPaymentId, targetOrderId, existingOrder.total, adminId, now, now, now]
+      );
+    } else if (!payment) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'PAYMENT_NOT_FOUND', message: 'Pago no encontrado.' }
+      });
+    } else {
+      if (payment.status === 'approved') {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'ALREADY_APPROVED', message: 'Este pago ya fue aprobado anteriormente.' }
+        });
+      }
+      await run(
+        `UPDATE payments
+         SET status = 'approved', reviewed_by = ?, reviewed_at = ?, updated_at = ?
+         WHERE id = ?`,
+        [adminId, now, now, payment.id]
+      );
+    }
 
     // Approve Order
-    await run(`UPDATE orders SET payment_status = 'paid', updated_at = ? WHERE id = ?`, [now, payment.order_id]);
+    await run(`UPDATE orders SET payment_status = 'paid', updated_at = ? WHERE id = ?`, [now, targetOrderId]);
 
     // Unlock digital courses if any
-    const order = await getOne(`SELECT user_id FROM orders WHERE id = ?`, [payment.order_id]);
-    const items = await query(`SELECT * FROM order_items WHERE order_id = ?`, [payment.order_id]);
+    const order = await getOne(`SELECT user_id FROM orders WHERE id = ?`, [targetOrderId]);
+    const items = await query(`SELECT * FROM order_items WHERE order_id = ?`, [targetOrderId]);
 
     for (const item of items) {
       if (item.type === 'course') {
@@ -279,7 +329,7 @@ export const approvePayment = async (req: AuthenticatedRequest, res: Response) =
       }
     }
 
-    await logAudit(adminId || null, 'APPROVE_PAYMENT', 'payments', paymentId, req.ip || null);
+    await logAudit(adminId || null, 'APPROVE_PAYMENT', 'payments', targetPaymentId, req.ip || null);
 
     return res.status(200).json({
       success: true,
@@ -295,9 +345,10 @@ export const approvePayment = async (req: AuthenticatedRequest, res: Response) =
 };
 
 export const rejectPayment = async (req: AuthenticatedRequest, res: Response) => {
-  const { paymentId, reason } = req.body;
+  const { paymentId, orderId, reason, rejectionReason } = req.body;
+  const finalReason = (reason || rejectionReason || '').trim();
 
-  if (!reason) {
+  if (!finalReason) {
     return res.status(400).json({
       success: false,
       error: { code: 'VALIDATION_ERROR', message: 'Debe especificar el motivo del rechazo.' }
@@ -305,29 +356,55 @@ export const rejectPayment = async (req: AuthenticatedRequest, res: Response) =>
   }
 
   try {
-    const payment = await getOne(`SELECT * FROM payments WHERE id = ?`, [paymentId]);
-    if (!payment) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'PAYMENT_NOT_FOUND', message: 'Pago no encontrado.' }
-      });
+    let payment = paymentId
+      ? await getOne(`SELECT * FROM payments WHERE id = ?`, [paymentId])
+      : null;
+
+    if (!payment && (orderId || paymentId)) {
+      const lookupOrderId = orderId || paymentId;
+      payment = await getOne(
+        `SELECT * FROM payments WHERE order_id = ? ORDER BY created_at DESC LIMIT 1`,
+        [lookupOrderId]
+      );
     }
 
     const now = new Date().toISOString();
     const adminId = req.user?.id;
+    let targetOrderId = payment?.order_id || orderId;
+    let targetPaymentId = payment?.id;
 
-    // Reject Payment
-    await run(
-      `UPDATE payments
-       SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, rejection_reason = ?, updated_at = ?
-       WHERE id = ?`,
-      [adminId, now, reason, now, paymentId]
-    );
+    if (!payment && targetOrderId) {
+      const existingOrder = await getOne(`SELECT * FROM orders WHERE id = ?`, [targetOrderId]);
+      if (!existingOrder) {
+        return res.status(404).json({
+          success: false,
+          error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' }
+        });
+      }
+      targetPaymentId = `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      await run(
+        `INSERT INTO payments (id, order_id, method, amount, status, reviewed_by, reviewed_at, rejection_reason, created_at, updated_at)
+         VALUES (?, ?, 'cash', ?, 'rejected', ?, ?, ?, ?, ?)`,
+        [targetPaymentId, targetOrderId, existingOrder.total, adminId, now, finalReason, now, now]
+      );
+    } else if (!payment) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'PAYMENT_NOT_FOUND', message: 'Pago no encontrado.' }
+      });
+    } else {
+      await run(
+        `UPDATE payments
+         SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, rejection_reason = ?, updated_at = ?
+         WHERE id = ?`,
+        [adminId, now, finalReason, now, payment.id]
+      );
+    }
 
     // Update Order back to rejected
-    await run(`UPDATE orders SET payment_status = 'rejected', updated_at = ? WHERE id = ?`, [now, payment.order_id]);
+    await run(`UPDATE orders SET payment_status = 'rejected', updated_at = ? WHERE id = ?`, [now, targetOrderId]);
 
-    await logAudit(adminId || null, 'REJECT_PAYMENT', 'payments', paymentId, req.ip || null);
+    await logAudit(adminId || null, 'REJECT_PAYMENT', 'payments', targetPaymentId, req.ip || null);
 
     return res.status(200).json({
       success: true,
@@ -341,12 +418,64 @@ export const rejectPayment = async (req: AuthenticatedRequest, res: Response) =>
   }
 };
 
+export const updateDeliveryStatus = async (req: AuthenticatedRequest, res: Response) => {
+  const { id } = req.params;
+  const { delivery_status } = req.body;
+  const allowed = ['not_apply', 'pending', 'prepared', 'shipped', 'delivered'];
+
+  if (!delivery_status || !allowed.includes(delivery_status)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Estado de entrega inválido.' }
+    });
+  }
+
+  try {
+    const order = await getOne(`SELECT id FROM orders WHERE id = ?`, [id]);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' }
+      });
+    }
+    const now = new Date().toISOString();
+    await run(`UPDATE orders SET delivery_status = ?, updated_at = ? WHERE id = ?`, [delivery_status, now, id]);
+    await logAudit(req.user?.id || null, 'UPDATE_DELIVERY_STATUS', 'orders', id, req.ip || null);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Estado de entrega actualizado.'
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Error al actualizar el estado de entrega.' }
+    });
+  }
+};
+
 export const myOrders = async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user?.id;
   try {
     const orders = await query(
-      `SELECT o.*, (SELECT count(*) FROM order_items WHERE order_id = o.id) as item_count
+      `SELECT o.*,
+              (SELECT count(*) FROM order_items WHERE order_id = o.id) as item_count,
+              (SELECT GROUP_CONCAT(COALESCE(b.title, c.title) || ' (x' || oi.quantity || ')', ', ')
+               FROM order_items oi
+               LEFT JOIN books b ON oi.book_id = b.id
+               LEFT JOIN courses c ON oi.course_id = c.id
+               WHERE oi.order_id = o.id) as items_summary,
+              p.id as payment_id,
+              p.method as payment_method,
+              p.status as payment_record_status,
+              p.voucher_url,
+              p.transaction_id,
+              p.rejection_reason,
+              p.reviewed_at
        FROM orders o
+       LEFT JOIN payments p ON p.id = (
+         SELECT p2.id FROM payments p2 WHERE p2.order_id = o.id ORDER BY p2.created_at DESC LIMIT 1
+       )
        WHERE o.user_id = ?
        ORDER BY o.created_at DESC`,
       [userId]
@@ -367,9 +496,28 @@ export const myOrders = async (req: AuthenticatedRequest, res: Response) => {
 export const listAllOrders = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orders = await query(
-      `SELECT o.*, u.name as user_name, u.email as user_email
+      `SELECT o.*,
+              u.name as user_name,
+              u.email as user_email,
+              u.phone as user_phone,
+              (SELECT count(*) FROM order_items WHERE order_id = o.id) as item_count,
+              (SELECT GROUP_CONCAT(COALESCE(b.title, c.title) || ' (x' || oi.quantity || ')', ', ')
+               FROM order_items oi
+               LEFT JOIN books b ON oi.book_id = b.id
+               LEFT JOIN courses c ON oi.course_id = c.id
+               WHERE oi.order_id = o.id) as items_summary,
+              p.id as payment_id,
+              p.method as payment_method,
+              p.status as payment_record_status,
+              p.voucher_url,
+              p.transaction_id,
+              p.rejection_reason,
+              p.reviewed_at
        FROM orders o
        JOIN users u ON o.user_id = u.id
+       LEFT JOIN payments p ON p.id = (
+         SELECT p2.id FROM payments p2 WHERE p2.order_id = o.id ORDER BY p2.created_at DESC LIMIT 1
+       )
        ORDER BY o.created_at DESC`
     );
 
