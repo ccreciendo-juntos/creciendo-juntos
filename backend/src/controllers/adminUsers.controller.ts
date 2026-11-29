@@ -60,9 +60,10 @@ export const listAdminUsers = async (req: AuthenticatedRequest, res: Response) =
              s.name as school_name
       FROM users u
       JOIN user_roles ur ON u.id = ur.user_id
-      LEFT JOIN teacher_profiles tp ON u.id = tp.user_id
+      INNER JOIN teacher_profiles tp ON u.id = tp.user_id
       LEFT JOIN schools s ON tp.school_id = s.id
       WHERE ur.role_id IN ('docente', 'admin_institucional', 'auxiliar', 'subdirector')
+        AND tp.school_id IS NOT NULL
     `;
     const params: any[] = [];
     if (schoolId && schoolId !== 'all') {
@@ -85,10 +86,10 @@ export const listAdminUsers = async (req: AuthenticatedRequest, res: Response) =
 export const createAdminUser = async (req: AuthenticatedRequest, res: Response) => {
   const { name, email, password, dni, phone, role, school_id, specialty } = req.body;
 
-  if (!name || !email || !password) {
+  if (!name || !email || !password || !school_id) {
     return res.status(400).json({
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'Nombre, correo y contraseña son obligatorios.' }
+      error: { code: 'VALIDATION_ERROR', message: 'Nombre, correo, contraseña e institución educativa son obligatorios.' }
     });
   }
 

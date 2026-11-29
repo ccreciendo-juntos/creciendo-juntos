@@ -43,26 +43,21 @@ export const register = async (req: AuthenticatedRequest, res: Response) => {
     // Assign Role
     await run(`INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)`, [userId, targetRole]);
 
-    // If role is docente, create an empty teacher profile
-    if (targetRole === 'docente') {
-      const profileId = `tprof_${Date.now()}`;
-      await run(
-        `INSERT INTO teacher_profiles (id, user_id, specialty, phone, document_number, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [profileId, userId, null, phone || null, document_number || null, now, now]
-      );
-    }
+    // NOTE: Public self-registration does NOT create an institutional teacher_profile or student_profile.
+    // Institutional privileges are granted only when an Admin assigns a teacher to an institution
+    // or when a Docente registers a student into a classroom.
 
     await logAudit(userId, 'REGISTER', 'users', userId, req.ip || null);
 
     return res.status(201).json({
       success: true,
-      message: 'Usuario registrado con éxito.',
+      message: 'Usuario registrado con éxito. Ahora puede gestionar sus compras, pedidos y pagos.',
       data: {
         id: userId,
         name,
         email,
-        role: targetRole
+        role: targetRole,
+        is_institutional: false
       }
     });
   } catch (err: any) {
@@ -76,23 +71,27 @@ export const register = async (req: AuthenticatedRequest, res: Response) => {
 
 export const login = async (req: AuthenticatedRequest, res: Response) => {
   const { email, password } = req.body;
+  const identifier = (email || '').trim();
 
-  if (!email || !password) {
+  if (!identifier || !password) {
     return res.status(400).json({
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'Correo y contraseña son requeridos.' }
+      error: { code: 'VALIDATION_ERROR', message: 'Correo o DNI y contraseña son requeridos.' }
     });
   }
 
   try {
     const user = await getOne(
-      `SELECT u.*, ur.role_id as role, tp.school_id as institution_id, s.name as institution_name, tp.specialty
+      `SELECT u.*, ur.role_id as role,
+              tp.school_id as institution_id, s.name as institution_name, tp.specialty,
+              sp.classroom_id as student_classroom_id
        FROM users u
        JOIN user_roles ur ON u.id = ur.user_id
        LEFT JOIN teacher_profiles tp ON u.id = tp.user_id
        LEFT JOIN schools s ON tp.school_id = s.id
-       WHERE u.email = ?`,
-      [email]
+       LEFT JOIN student_profiles sp ON u.id = sp.user_id
+       WHERE u.email = ? OR (u.document_number IS NOT NULL AND u.document_number != '' AND u.document_number = ?)`,
+      [identifier, identifier]
     );
 
     if (!user || user.status !== 'active') {
@@ -110,9 +109,14 @@ export const login = async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
+    const isInstitutional =
+      ['admin', 'super_admin'].includes(user.role) ||
+      (['docente', 'subdirector', 'auxiliar', 'admin_institucional'].includes(user.role) && Boolean(user.institution_id)) ||
+      (user.role === 'estudiante' && Boolean(user.student_classroom_id));
+
     // Generate JWT
     const token = jwt.sign(
-      { id: user.id, name: user.name, email: user.email, role: user.role },
+      { id: user.id, name: user.name, email: user.email, role: user.role, is_institutional: isInstitutional },
       JWT_SECRET,
       { expiresIn: '24h' }
     );
@@ -129,6 +133,7 @@ export const login = async (req: AuthenticatedRequest, res: Response) => {
           name: user.name,
           email: user.email,
           role: user.role,
+          is_institutional: isInstitutional,
           phone: user.phone,
           document_type: user.document_type,
           document_number: user.document_number,
@@ -158,11 +163,13 @@ export const me = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = await getOne(
       `SELECT u.id, u.name, u.email, u.phone, u.document_type, u.document_number, u.status, ur.role_id as role,
-              tp.school_id as institution_id, s.name as institution_name, tp.specialty
+              tp.school_id as institution_id, s.name as institution_name, tp.specialty,
+              sp.classroom_id as student_classroom_id
        FROM users u
        JOIN user_roles ur ON u.id = ur.user_id
        LEFT JOIN teacher_profiles tp ON u.id = tp.user_id
        LEFT JOIN schools s ON tp.school_id = s.id
+       LEFT JOIN student_profiles sp ON u.id = sp.user_id
        WHERE u.id = ?`,
       [req.user.id]
     );
@@ -174,9 +181,17 @@ export const me = async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
+    const isInstitutional =
+      ['admin', 'super_admin'].includes(user.role) ||
+      (['docente', 'subdirector', 'auxiliar', 'admin_institucional'].includes(user.role) && Boolean(user.institution_id)) ||
+      (user.role === 'estudiante' && Boolean(user.student_classroom_id));
+
     return res.status(200).json({
       success: true,
-      data: user
+      data: {
+        ...user,
+        is_institutional: isInstitutional
+      }
     });
   } catch (err) {
     console.error('Me endpoint error:', err);
@@ -214,6 +229,57 @@ export const forgotPassword = async (req: AuthenticatedRequest, res: Response) =
     return res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Error interno del servidor.' }
+    });
+  }
+};
+
+export const changePassword = async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'UNAUTHORIZED', message: 'No autenticado.' }
+    });
+  }
+
+  const { currentPassword, newPassword } = req.body;
+  if (!currentPassword || !newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'La contraseña actual y una nueva contraseña (mínimo 6 caracteres) son obligatorias.' }
+    });
+  }
+
+  try {
+    const user = await getOne(`SELECT id, password FROM users WHERE id = ?`, [req.user.id]);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'Usuario no encontrado.' }
+      });
+    }
+
+    const matches = bcrypt.compareSync(String(currentPassword), user.password);
+    if (!matches) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_PASSWORD', message: 'La contraseña actual es incorrecta.' }
+      });
+    }
+
+    const hashed = bcrypt.hashSync(String(newPassword), 10);
+    const now = new Date().toISOString();
+    await run(`UPDATE users SET password = ?, updated_at = ? WHERE id = ?`, [hashed, now, req.user.id]);
+    await logAudit(req.user.id, 'CHANGE_PASSWORD', 'users', req.user.id, req.ip || null);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Contraseña actualizada con éxito.'
+    });
+  } catch (err) {
+    console.error('changePassword error:', err);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Error interno al cambiar la contraseña.' }
     });
   }
 };

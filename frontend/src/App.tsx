@@ -24,6 +24,7 @@ import {
   type BookDetailItem,
   type CourseDetailItem,
 } from './components/shop/ProductDetailModal';
+import { ChangePasswordModal } from './components/auth/ChangePasswordModal';
 import type { CartItem, OrderRecord } from './components/shop/types';
 
 // Interface types
@@ -40,6 +41,7 @@ interface UserData {
   institution_id?: string;
   institution_name?: string;
   specialty?: string;
+  is_institutional?: boolean;
 }
 
 interface Book {
@@ -125,6 +127,7 @@ export default function App() {
   const [checkoutNotes, setCheckoutNotes] = useState('');
   const [detailProduct, setDetailProduct] = useState<DetailModalProduct | null>(null);
   const [cartToast, setCartToast] = useState<string | null>(null);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
 
   const showCartToast = (message: string) => {
     setCartToast(message);
@@ -249,11 +252,13 @@ export default function App() {
         fetchAdminMetrics();
         fetchAdminOrders();
         fetchAuditLogs();
-      } else if (user.role === 'docente') {
+      } else if (user.role === 'docente' && user.is_institutional) {
         fetchTeacherClassrooms();
-      } else if (user.role === 'estudiante') {
+      } else {
         fetchStudentCourses();
-        fetchStudentAssessmentsList();
+        if (user.role === 'estudiante' && user.is_institutional) {
+          fetchStudentAssessmentsList();
+        }
       }
     } else {
       setMyOrdersList([]);
@@ -2265,8 +2270,8 @@ export default function App() {
                 </div>
               )}
 
-              {/* TEACHER VIEW (VELOX REGEVA 2026 - ÁREA EDUCACIÓN RELIGIOSA) */}
-              {['docente', 'subdirector', 'auxiliar', 'admin_institucional'].includes(user.role) && (
+              {/* TEACHER VIEW (VELOX REGEVA 2026 - SOLO DOCENTES INSTITUCIONALES) */}
+              {['docente', 'subdirector', 'auxiliar', 'admin_institucional'].includes(user.role) && Boolean(user.is_institutional) && (
                 <>
                 <TeacherVeloxDashboard
                   user={user}
@@ -2635,15 +2640,37 @@ export default function App() {
                 </>
               )}
 
-              {/* STUDENT VIEW */}
-              {user.role === 'estudiante' && (
+              {/* STUDENT OR PUBLIC SELF-REGISTERED VIEW (NO FULL INSTITUTIONAL PRIVILEGES) */}
+              {(user.role === 'estudiante' || (['docente', 'subdirector', 'auxiliar', 'admin_institucional'].includes(user.role) && !user.is_institutional)) && (
                 <div className="space-y-8">
+                  <div className="glass-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-l-4 border-primary bg-slate-50/70">
+                    <div>
+                      <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-primary/10 text-primary mb-1">
+                        {user.is_institutional ? 'Estudiante Institucional' : 'Cuenta de Plataforma (Pedidos y Pagos)'}
+                      </span>
+                      <p className="text-xs text-gray-600">
+                        {user.is_institutional
+                          ? 'Accede a tus cursos matriculados, revisa tus pedidos y actualiza tu contraseña cuando lo desees.'
+                          : 'Desde esta cuenta puedes realizar compras, subir comprobantes Yape/Transferencia y hacer seguimiento a tus pedidos y pagos.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePasswordModal(true)}
+                      className="btn btn-secondary text-xs font-bold shrink-0 flex items-center gap-1.5"
+                    >
+                      Cambiar Contraseña
+                    </button>
+                  </div>
+
                   <UserOrdersSection
                     orders={myOrdersList}
                     onRefresh={fetchMyOrders}
                     onImageUpload={handleImageUpload}
                   />
-                  <h3 className="font-bold text-xl text-gray-800">Mis Cursos Matriculados</h3>
+                  <h3 className="font-bold text-xl text-gray-800">
+                    {user.is_institutional ? 'Mis Cursos Matriculados' : 'Mis Cursos Adquiridos'}
+                  </h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {studentEnrollments.map(se => (
                       <div key={se.id} className="glass-panel p-6 flex flex-col justify-between">
@@ -3150,8 +3177,15 @@ export default function App() {
             {authMode === 'login' ? (
               <form onSubmit={handleLogin} className="space-y-4">
                 <div className="form-group">
-                  <label className="form-label text-xs font-bold">Correo Electrónico</label>
-                  <input type="email" className="form-control" value={loginForm.email} onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })} required />
+                  <label className="form-label text-xs font-bold">Correo Electrónico o DNI</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="Ej. correo@ejemplo.com o 62712374"
+                    value={loginForm.email}
+                    onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
+                    required
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label text-xs font-bold">Contraseña</label>
@@ -3182,6 +3216,9 @@ export default function App() {
                     <option value="docente">Docente / Profesor</option>
                     <option value="estudiante">Estudiante / Alumno</option>
                   </select>
+                  <p className="text-[11px] text-gray-500 mt-1.5 leading-relaxed">
+                    El registro público habilita compras, gestión de pedidos y pagos. Los accesos institucionales de aula los asigna tu institución o docente.
+                  </p>
                 </div>
                 
                 <div className="form-group">
@@ -3220,6 +3257,11 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <ChangePasswordModal
+        isOpen={showChangePasswordModal}
+        onClose={() => setShowChangePasswordModal(false)}
+      />
 
       {/* PRODUCT DETAIL MODAL */}
       <ProductDetailModal

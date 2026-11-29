@@ -3,11 +3,11 @@ import { cors } from 'hono/cors';
 import { setActiveDb } from './database/db';
 
 // Import Express controllers
-import { register, login, me, forgotPassword } from './controllers/auth.controller';
+import { register, login, me, forgotPassword, changePassword } from './controllers/auth.controller';
 import { listBooks, getBookDetails, createBook, updateBook, deleteBook } from './controllers/books.controller';
 import { createOrder, registerManualPayment, checkoutCard, approvePayment, rejectPayment, updateDeliveryStatus, myOrders, listAllOrders, getOrderDetails } from './controllers/orders.controller';
 import { listCourses, getCourseDetails, createCourse, getStudentCourses, completeLesson, generateCertificate, verifyCertificatePublic, createModule, createLesson, updateCourse, deleteCourse, registerCourseParticipant, importCourseParticipants } from './controllers/courses.controller';
-import { createClassroom, listClassrooms, registerStudent, importStudents, getClassroomProgress, createAssessment, submitAssessment, gradeAssessment, getClassroomAssessments, getAssessmentDetails, getAssessmentSubmissions, getStudentAssessments } from './controllers/classrooms.controller';
+import { createClassroom, listClassrooms, registerStudent, registerVeloxStudent, importStudents, getClassroomProgress, createAssessment, submitAssessment, gradeAssessment, getClassroomAssessments, getAssessmentDetails, getAssessmentSubmissions, getStudentAssessments } from './controllers/classrooms.controller';
 import { getAdminMetrics, getAuditLogs } from './controllers/reports.controller';
 import { listSchools, createSchool, listAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser } from './controllers/adminUsers.controller';
 import { getSiteConfig, updateSiteConfig, listAdminResources, createAdminResource, updateAdminResource, deleteAdminResource, listTeacherResources } from './controllers/siteResources.controller';
@@ -165,6 +165,7 @@ app.post('/api/v1/auth/register', expressToHono(register));
 app.post('/api/v1/auth/login', expressToHono(login));
 app.post('/api/v1/auth/forgot-password', expressToHono(forgotPassword));
 app.get('/api/v1/auth/me', expressToHono(me, true));
+app.put('/api/v1/auth/change-password', expressToHono(changePassword, true));
 
 // 2. Libros
 app.get('/api/v1/books', expressToHono(listBooks));
@@ -202,6 +203,7 @@ app.post('/api/v1/lessons/:id/complete', expressToHono(completeLesson, true));
 app.post('/api/v1/teacher/classrooms', expressToHono(createClassroom, true, ['docente', 'admin', 'super_admin']));
 app.get('/api/v1/teacher/classrooms', expressToHono(listClassrooms, true, ['docente', 'admin', 'super_admin']));
 app.post('/api/v1/teacher/classrooms/register-student', expressToHono(registerStudent, true, ['docente', 'admin', 'super_admin']));
+app.post('/api/v1/teacher/students/dni', expressToHono(registerVeloxStudent, true, ['docente', 'subdirector', 'auxiliar', 'admin_institucional', 'admin', 'super_admin']));
 app.post('/api/v1/teacher/classrooms/import-students', expressToHono(importStudents, true, ['docente', 'admin', 'super_admin']));
 app.get('/api/v1/teacher/classrooms/:id/progress', expressToHono(getClassroomProgress, true, ['docente', 'admin', 'super_admin']));
 

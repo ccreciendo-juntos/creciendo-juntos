@@ -270,7 +270,7 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">DNI del Alumno</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">DNI del Alumno (Usuario y Contraseña inicial)</label>
                 <input 
                   type="text"
                   required
@@ -280,6 +280,11 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
                   className="form-control text-xs w-full p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500"
                   placeholder="Ej. 62712374"
                 />
+                {!editingStudent && (
+                  <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1.5 mt-1.5">
+                    El estudiante ingresará con su <strong>DNI como usuario y contraseña</strong> (luego podrá cambiarla).
+                  </p>
+                )}
               </div>
 
               <div>

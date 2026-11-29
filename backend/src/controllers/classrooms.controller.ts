@@ -68,13 +68,16 @@ export const listClassrooms = async (req: AuthenticatedRequest, res: Response) =
 
 export const registerStudent = async (req: AuthenticatedRequest, res: Response) => {
   const { classroomId, name, email, document_number } = req.body;
+  const cleanDni = String(document_number || '').trim();
 
-  if (!classroomId || !name || !email) {
+  if (!classroomId || !name || !cleanDni) {
     return res.status(400).json({
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'Aula, nombre y correo son obligatorios.' }
+      error: { code: 'VALIDATION_ERROR', message: 'Aula, nombre y DNI son obligatorios.' }
     });
   }
+
+  const finalEmail = String(email || `${cleanDni}@estudiante.creciendojuntos.com`).trim().toLowerCase();
 
   try {
     const classroom = await getOne(`SELECT id FROM classrooms WHERE id = ?`, [classroomId]);
@@ -85,25 +88,28 @@ export const registerStudent = async (req: AuthenticatedRequest, res: Response) 
       });
     }
 
-    // Check if email already registered
-    const existingUser = await getOne(`SELECT id FROM users WHERE email = ?`, [email]);
+    // Check if email or DNI already registered
+    const existingUser = await getOne(
+      `SELECT id FROM users WHERE email = ? OR (document_number IS NOT NULL AND document_number = ?)`,
+      [finalEmail, cleanDni]
+    );
     if (existingUser) {
       return res.status(400).json({
         success: false,
-        error: { code: 'EMAIL_EXISTS', message: 'El correo electrónico ya está registrado.' }
+        error: { code: 'USER_EXISTS', message: 'Ya existe un estudiante registrado con ese DNI o correo.' }
       });
     }
 
     const studentId = `usr_${Date.now()}_stud`;
-    const tempPassword = `temp_${Math.floor(100000 + Math.random() * 900000)}`;
-    const hashedPassword = bcrypt.hashSync(tempPassword, 10);
+    // Initial password is the student's DNI
+    const hashedPassword = bcrypt.hashSync(cleanDni, 10);
     const now = new Date().toISOString();
 
     // Create User
     await run(
       `INSERT INTO users (id, name, email, password, phone, document_type, document_number, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, null, 'DNI', ?, 'active', ?, ?)`,
-      [studentId, name, email, hashedPassword, document_number || null, now, now]
+      [studentId, name, finalEmail, hashedPassword, cleanDni, now, now]
     );
 
     // Assign Estudiante Role
@@ -125,13 +131,14 @@ export const registerStudent = async (req: AuthenticatedRequest, res: Response) 
 
     return res.status(201).json({
       success: true,
-      message: 'Estudiante registrado con éxito.',
+      message: 'Estudiante registrado con éxito (Usuario y contraseña inicial: su DNI).',
       data: {
         id: studentId,
         name,
-        email,
+        email: finalEmail,
+        dni: cleanDni,
         studentCode,
-        tempPassword // Share temporary password for testing
+        tempPassword: cleanDni
       }
     });
   } catch (err) {
@@ -139,6 +146,119 @@ export const registerStudent = async (req: AuthenticatedRequest, res: Response) 
     return res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Error interno del servidor.' }
+    });
+  }
+};
+
+export const registerVeloxStudent = async (req: AuthenticatedRequest, res: Response) => {
+  const { name, dni, grade, section, phone } = req.body;
+  const cleanDni = String(dni || '').trim();
+  const cleanName = String(name || '').trim();
+
+  if (!cleanName || !cleanDni) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Nombre completo y DNI son obligatorios.' }
+    });
+  }
+
+  const teacherId = req.user?.id;
+  if (!teacherId) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'UNAUTHORIZED', message: 'No autenticado.' }
+    });
+  }
+
+  // Verify institutional teacher or admin
+  if (!['admin', 'super_admin'].includes(req.user?.role || '')) {
+    const tp = await getOne(`SELECT school_id FROM teacher_profiles WHERE user_id = ?`, [teacherId]);
+    if (!tp || !tp.school_id) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Solo docentes asignados a una institución educativa pueden registrar estudiantes.' }
+      });
+    }
+  }
+
+  const now = new Date().toISOString();
+  const targetGrade = parseInt(String(grade || '1'), 10) || 1;
+  const targetSection = String(section || 'A').trim();
+
+  try {
+    // Find or create classroom for this teacher + grade + section
+    let classroom = await getOne(
+      `SELECT id FROM classrooms WHERE teacher_id = ? AND grade = ? AND section = ? LIMIT 1`,
+      [teacherId, targetGrade, targetSection]
+    );
+
+    if (!classroom) {
+      const classroomId = `cls_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
+      await run(
+        `INSERT INTO classrooms (id, teacher_id, name, grade, section, academic_year, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, '2026', 'active', ?, ?)`,
+        [classroomId, teacherId, `${targetGrade}° ${targetSection}`, targetGrade, targetSection, now, now]
+      );
+      classroom = { id: classroomId };
+    }
+
+    const existingUser = await getOne(
+      `SELECT id, name, email, document_number FROM users WHERE document_number = ?`,
+      [cleanDni]
+    );
+    if (existingUser) {
+      await run(
+        `INSERT OR IGNORE INTO classroom_students (classroom_id, student_id) VALUES (?, ?)`,
+        [classroom.id, existingUser.id]
+      );
+      return res.status(200).json({
+        success: true,
+        message: `El estudiante con DNI ${cleanDni} ya tenía cuenta y fue vinculado al aula.`,
+        data: { id: existingUser.id, dni: cleanDni, username: cleanDni, existing: true }
+      });
+    }
+
+    const studentId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const email = `${cleanDni}@estudiante.creciendojuntos.com`;
+    const hashedPassword = bcrypt.hashSync(cleanDni, 10);
+    const studentCode = `STD-${Date.now().toString().slice(-4)}-${Math.floor(10 + Math.random() * 90)}`;
+    const profileId = `sprof_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
+
+    await run(
+      `INSERT INTO users (id, name, email, password, phone, document_type, document_number, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'DNI', ?, 'active', ?, ?)`,
+      [studentId, cleanName, email, hashedPassword, phone || null, cleanDni, now, now]
+    );
+
+    await run(`INSERT INTO user_roles (user_id, role_id) VALUES (?, 'estudiante')`, [studentId]);
+
+    await run(
+      `INSERT INTO student_profiles (id, user_id, classroom_id, guardian_name, student_code, status, created_at, updated_at)
+       VALUES (?, ?, ?, null, ?, 'active', ?, ?)`,
+      [profileId, studentId, classroom.id, studentCode, now, now]
+    );
+
+    await run(`INSERT INTO classroom_students (classroom_id, student_id) VALUES (?, ?)`, [classroom.id, studentId]);
+    await logAudit(teacherId, 'REGISTER_STUDENT_DNI', 'users', studentId, req.ip || null);
+
+    return res.status(201).json({
+      success: true,
+      message: `Estudiante creado. Usuario y contraseña inicial: ${cleanDni}`,
+      data: {
+        id: studentId,
+        name: cleanName,
+        email,
+        dni: cleanDni,
+        username: cleanDni,
+        tempPassword: cleanDni,
+        studentCode
+      }
+    });
+  } catch (err) {
+    console.error('registerVeloxStudent error:', err);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Error al registrar estudiante con DNI.' }
     });
   }
 };
@@ -166,12 +286,19 @@ export const importStudents = async (req: AuthenticatedRequest, res: Response) =
     const now = new Date().toISOString();
 
     for (const stud of students) {
-      // Validate unique email in DB
-      const exists = await getOne(`SELECT id FROM users WHERE email = ?`, [stud.email]);
+      const cleanDni = String(stud.document_number || stud.dni || '').trim();
+      const finalEmail = String(stud.email || (cleanDni ? `${cleanDni}@estudiante.creciendojuntos.com` : '')).trim().toLowerCase();
+      if (!finalEmail) continue;
+
+      // Validate unique email or DNI in DB
+      const exists = await getOne(
+        `SELECT id FROM users WHERE email = ? OR (? != '' AND document_number = ?)`,
+        [finalEmail, cleanDni, cleanDni]
+      );
       if (exists) continue; // skip duplicates
 
       const studentId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
-      const tempPassword = `cj_${Math.floor(1000 + Math.random() * 9000)}`;
+      const tempPassword = cleanDni || `cj_${Math.floor(1000 + Math.random() * 9000)}`;
       const hashedPassword = bcrypt.hashSync(tempPassword, 10);
       const studentCode = `STD-${Date.now().toString().slice(-4)}-${Math.floor(10 + Math.random() * 90)}`;
       const profileId = `sprof_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
@@ -179,7 +306,7 @@ export const importStudents = async (req: AuthenticatedRequest, res: Response) =
       await run(
         `INSERT INTO users (id, name, email, password, phone, document_type, document_number, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, null, 'DNI', ?, 'active', ?, ?)`,
-        [studentId, stud.name, stud.email, hashedPassword, stud.document_number || null, now, now]
+        [studentId, stud.name, finalEmail, hashedPassword, cleanDni || null, now, now]
       );
 
       await run(`INSERT INTO user_roles (user_id, role_id) VALUES (?, 'estudiante')`, [studentId]);
@@ -194,7 +321,8 @@ export const importStudents = async (req: AuthenticatedRequest, res: Response) =
 
       importedList.push({
         name: stud.name,
-        email: stud.email,
+        email: finalEmail,
+        dni: cleanDni || null,
         studentCode,
         tempPassword
       });

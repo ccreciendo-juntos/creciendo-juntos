@@ -14,8 +14,11 @@ import {
   Save,
   CheckCircle2,
   CalendarDays,
-  FolderOpen
+  FolderOpen,
+  Lock
 } from 'lucide-react';
+import { request } from '../../services/api';
+import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import type { StudentRecord } from './types';
 import { INITIAL_STUDENTS } from './initialStudents';
 import { RELIGION_AREA_NAME } from './religionCompetencies';
@@ -73,8 +76,18 @@ export const TeacherVeloxDashboard: React.FC<TeacherVeloxDashboardProps> = ({
     }
   };
 
-  const handleAddStudent = (st: StudentRecord) => {
+  const handleAddStudent = async (st: StudentRecord) => {
     saveStudents([st, ...students]);
+    const res = await request('/teacher/students/dni', 'POST', {
+      name: st.fullName,
+      dni: st.dni,
+      grade: st.grade,
+      section: st.section,
+      phone: st.parentPhone,
+    });
+    if (res.success) {
+      alert(`Estudiante registrado en plataforma.\nUsuario: ${st.dni}\nContraseña inicial: ${st.dni}`);
+    }
   };
 
   const handleUpdateStudent = (st: StudentRecord) => {
@@ -88,6 +101,7 @@ export const TeacherVeloxDashboard: React.FC<TeacherVeloxDashboardProps> = ({
   // Quick search in dashboard
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [saveProfileSuccess, setSaveProfileSuccess] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   // Profile fields state
   const [teacherProfile, setTeacherProfile] = useState(() => {
@@ -292,7 +306,15 @@ export const TeacherVeloxDashboard: React.FC<TeacherVeloxDashboardProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowChangePassword(true)}
+              className="text-xs font-bold text-slate-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 cursor-pointer"
+              title="Cambiar mi contraseña"
+            >
+              <Lock className="w-3.5 h-3.5" /> Cambiar Contraseña
+            </button>
             <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-800 cursor-pointer shadow-2xs">
               <Bell className="w-4 h-4" />
             </div>
@@ -651,6 +673,7 @@ export const TeacherVeloxDashboard: React.FC<TeacherVeloxDashboardProps> = ({
           </div>
         )}
       </main>
+      <ChangePasswordModal isOpen={showChangePassword} onClose={() => setShowChangePassword(false)} />
     </div>
   );
 };
