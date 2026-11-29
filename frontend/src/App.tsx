@@ -2822,16 +2822,18 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Tareas y Evaluaciones del Alumno (Portal NOVA - Educación Religiosa) */}
-                  <div className="space-y-4 pt-8 border-t border-gray-200">
-                    <h3 className="font-bold text-xl text-gray-800">Mis Evaluaciones y Tareas: Educación Religiosa</h3>
-                    <NovaClassworkManager
-                      role="estudiante"
-                      user={user}
-                      activeClassroomGrade={user.grade || 4}
-                      activeClassroomSection={user.section || 'B'}
-                    />
-                  </div>
+                  {/* Tareas y Evaluaciones del Alumno (Solo Estudiantes Institucionales) */}
+                  {Boolean(user.is_institutional) && (
+                    <div className="space-y-4 pt-8 border-t border-gray-200">
+                      <h3 className="font-bold text-xl text-gray-800">Mis Evaluaciones y Tareas: Educación Religiosa</h3>
+                      <NovaClassworkManager
+                        role="estudiante"
+                        user={user}
+                        activeClassroomGrade={user.grade || 4}
+                        activeClassroomSection={user.section || 'B'}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
