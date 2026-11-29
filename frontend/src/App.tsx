@@ -25,6 +25,8 @@ import {
   type CourseDetailItem,
 } from './components/shop/ProductDetailModal';
 import { ChangePasswordModal } from './components/auth/ChangePasswordModal';
+import { CourseStudioAdmin } from './components/courses/CourseStudioAdmin';
+import { CoursePlayerParticipant } from './components/courses/CoursePlayerParticipant';
 import { uiDialog } from './components/ui/DialogProvider';
 import type { CartItem, OrderRecord } from './components/shop/types';
 
@@ -201,7 +203,6 @@ export default function App() {
     title: '', description: '', content_type: 'video', content_url: '', content_body: '', sort_order: 1
   });
   const [activeModuleForLesson, setActiveModuleForLesson] = useState<string | null>(null);
-  const [activeLessonToView, setActiveLessonToView] = useState<any | null>(null);
 
   // Classroom tabs for Docente
   const [classroomTab, setClassroomTab] = useState<'students' | 'materials' | 'assessments' | 'grading'>('students');
@@ -2160,70 +2161,56 @@ export default function App() {
                   )}
 
                   {adminTab === 'courses' && (
-                    <div className="space-y-6 animate-fade-in">
-                      <div className="flex justify-between items-center">
-                        <h3 className="font-bold text-xl text-gray-800">Administración de Cursos Activos</h3>
-                        <button className="btn btn-primary text-xs" onClick={() => { setEditingCourse(null); setCourseForm({ title: '', description: '', price: 99, duration_hours: 120, cover_url: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?q=80&w=300&auto=format&fit=crop', minimum_score: 14, progress_required: 100, status: 'published' }); setShowCourseModal(true); }}>+ Registrar Curso</button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                        {courses.map(c => (
-                          <div key={c.id} className="glass-panel p-6 space-y-3 cursor-pointer hover:border-primary transition-colors" onClick={async () => {
-                            const detail = await request(`/courses/${c.id}`);
-                            if (detail.success) setEditingCourse(detail.data);
-                          }}>
-                            <div className="flex justify-between items-start">
-                              <h4 className="font-bold text-lg text-gray-800">{c.title}</h4>
-                              <span className="text-2xs bg-primary-light text-primary px-2 py-0.5 rounded-full font-bold">Ver Plan Curricular</span>
-                            </div>
-                            <p className="text-xs text-gray-500">{c.description}</p>
-                            <div className="flex justify-between text-xs pt-3 border-t border-gray-100 font-semibold text-gray-700">
-                              <span>Horas: {c.duration_hours} hrs</span>
-                              <span>Precio: S/. {c.price.toFixed(2)}</span>
-                              <span className="text-success uppercase">{c.status}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {editingCourse && (
-                        <div className="glass-panel p-6 bg-blue-50/20 border border-primary/25 space-y-6 animate-fade-in">
-                          <div className="flex justify-between items-center">
-                            <div>
-                              <h4 className="font-extrabold text-xl text-gray-800">Plan Curricular: {editingCourse.title}</h4>
-                              <p className="text-xs text-gray-500 font-medium text-gray-400 mt-1">Configure los módulos y el material de estudio.</p>
-                            </div>
-                            <div className="flex gap-2 flex-wrap">
-                              <button className="btn btn-secondary text-xs bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800" onClick={() => { setCourseForm({ title: editingCourse.title, description: editingCourse.description || '', price: editingCourse.price, duration_hours: editingCourse.duration_hours, cover_url: editingCourse.cover_url || '', minimum_score: editingCourse.minimum_score || 14, progress_required: editingCourse.progress_required || 100, status: editingCourse.status || 'published' }); setShowCourseModal(true); }}>Editar Detalles</button>
-                              <button className="btn btn-secondary text-xs bg-red-50 hover:bg-red-100 border-red-200 text-red-800" onClick={() => handleDeleteCourse(editingCourse.id)}>Eliminar Curso</button>
-                              <button className="btn btn-secondary text-xs" onClick={() => { setModuleForm({ title: '', sort_order: (editingCourse.modules?.length || 0) + 1 }); setShowModuleModal(true); }}>+ Nuevo Módulo</button>
-                              <button className="btn btn-secondary text-xs text-slate-700" onClick={() => setEditingCourse(null)}>Cerrar Plan</button>
-                            </div>
-                          </div>
-
-                          <div className="space-y-4">
-                            {editingCourse.modules?.map((m: any) => (
-                              <div key={m.id} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm space-y-3">
-                                <div className="flex justify-between items-center">
-                                  <h5 className="font-bold text-gray-800">{m.title}</h5>
-                                  <button className="btn btn-secondary text-3xs px-2 py-1" onClick={() => { setActiveModuleForLesson(m.id); setLessonForm({ title: '', description: '', content_type: 'video', content_url: '', content_body: '', sort_order: (m.lessons?.length || 0) + 1 }); setShowLessonModal(true); }}>+ Agregar Lección/Material</button>
-                                </div>
-                                <div className="pl-4 space-y-2 border-l-2 border-gray-100">
-                                  {m.lessons?.map((l: any) => (
-                                    <div key={l.id} className="flex justify-between items-center text-xs p-2 bg-gray-50 rounded border border-gray-150">
-                                      <span>{l.title} <strong className="text-primary">({l.content_type})</strong></span>
-                                      <span className="text-gray-400 font-mono">{l.content_url || 'Lectura de Texto'}</span>
-                                    </div>
-                                  ))}
-                                  {(!m.lessons || m.lessons.length === 0) && (
-                                    <p className="text-xs text-gray-400 italic">No hay lecciones creadas.</p>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <CourseStudioAdmin
+                      courses={courses}
+                      onRefreshCourses={fetchCourses}
+                      editingCourse={editingCourse}
+                      setEditingCourse={setEditingCourse}
+                      onOpenCourseForm={(course) => {
+                        if (course) {
+                          setCourseForm({
+                            title: course.title,
+                            description: course.description || '',
+                            price: course.price,
+                            duration_hours: course.duration_hours,
+                            cover_url: course.cover_url || '',
+                            minimum_score: course.minimum_score || 14,
+                            progress_required: course.progress_required || 100,
+                            status: course.status || 'published',
+                          });
+                        } else {
+                          setEditingCourse(null);
+                          setCourseForm({
+                            title: '',
+                            description: '',
+                            price: 99,
+                            duration_hours: 120,
+                            cover_url: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?q=80&w=300&auto=format&fit=crop',
+                            minimum_score: 14,
+                            progress_required: 100,
+                            status: 'published',
+                          });
+                        }
+                        setShowCourseModal(true);
+                      }}
+                      onDeleteCourse={handleDeleteCourse}
+                      onOpenModuleModal={(_courseId, nextSort) => {
+                        setModuleForm({ title: '', sort_order: nextSort });
+                        setShowModuleModal(true);
+                      }}
+                      onOpenLessonModal={(moduleId, nextSort) => {
+                        setActiveModuleForLesson(moduleId);
+                        setLessonForm({
+                          title: '',
+                          description: '',
+                          content_type: 'video',
+                          content_url: '',
+                          content_body: '',
+                          sort_order: nextSort,
+                        });
+                        setShowLessonModal(true);
+                      }}
+                    />
                   )}
 
                   {adminTab === 'templates' && (
@@ -2733,7 +2720,7 @@ export default function App() {
                             <button className="btn btn-primary w-full" onClick={async () => {
                               const res = await request(`/courses/${se.course_id}`);
                               if (res.success && res.data) {
-                                setSelectedCourse({ ...res.data, enrollmentId: se.id });
+                                setSelectedCourse({ ...res.data, enrollmentId: se.id, progress: se.progress });
                               }
                             }}>Continuar Lecciones</button>
                           )}
@@ -2742,119 +2729,30 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Active Course Reader */}
+                  {/* Active Course Reader (Aula Virtual Interactiva) */}
                   {selectedCourse && (
-                    <div className="glass-panel p-6 md:p-8 space-y-6">
-                      <div className="flex justify-between items-center border-b border-gray-100 pb-4">
-                        <h3 className="font-bold text-2xl text-gray-800">Aula Virtual: {selectedCourse.title}</h3>
-                        <button className="btn btn-secondary text-xs px-3 py-1.5" onClick={() => { setSelectedCourse(null); setActiveLessonToView(null); }}>Cerrar Aula</button>
-                      </div>
-
-                      {/* Active Lesson Interactive Viewer Panel */}
-                      {activeLessonToView && (
-                        <div className="glass-panel p-6 bg-slate-900 text-white rounded-2xl space-y-4 animate-fade-in relative">
-                          <button className="absolute top-4 right-4 text-gray-400 hover:text-white text-2xl font-light cursor-pointer" onClick={() => setActiveLessonToView(null)}>×</button>
-                          <span className="bg-yellow-400 text-slate-900 text-3xs font-extrabold uppercase px-2 py-0.5 rounded-full inline-block">Visualizando Recurso</span>
-                          <h4 className="font-extrabold text-xl text-yellow-400 leading-snug">{activeLessonToView.title}</h4>
-                          <p className="text-xs text-gray-300">{activeLessonToView.description}</p>
-                          
-                          <div className="w-full flex justify-center bg-black/40 rounded-xl overflow-hidden p-2 min-h-[300px]">
-                            {/* 1. YouTube Video Embed */}
-                            {(activeLessonToView.content_url && (activeLessonToView.content_url.includes('youtube.com') || activeLessonToView.content_url.includes('youtu.be'))) ? (
-                              <iframe 
-                                className="w-full aspect-video max-h-[480px] rounded-lg border-none"
-                                src={`https://www.youtube.com/embed/${activeLessonToView.content_url.split('v=')[1]?.split('&')[0] || activeLessonToView.content_url.split('/').pop()}`}
-                                title="YouTube video player"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                allowFullScreen
-                              ></iframe>
-                            ) : activeLessonToView.content_type === 'video' && activeLessonToView.content_url ? (
-                              /* 2. Direct MP4 Video Player */
-                              <video controls className="w-full aspect-video max-h-[480px] rounded-lg shadow-md" src={activeLessonToView.content_url}></video>
-                            ) : activeLessonToView.content_type === 'pdf' && activeLessonToView.content_url ? (
-                              /* 3. PDF Viewer */
-                              <iframe src={activeLessonToView.content_url} className="w-full h-[600px] rounded-lg bg-white border-none" title="PDF Viewer"></iframe>
-                            ) : (activeLessonToView.content_url && (activeLessonToView.content_url.endsWith('.doc') || activeLessonToView.content_url.endsWith('.docx') || activeLessonToView.content_url.endsWith('.ppt') || activeLessonToView.content_url.endsWith('.pptx') || activeLessonToView.content_url.endsWith('.xls') || activeLessonToView.content_url.endsWith('.xlsx'))) ? (
-                              /* 4. PPT / Doc Document Viewer via MS Office */
-                              <iframe src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(activeLessonToView.content_url.startsWith('http') ? activeLessonToView.content_url : window.location.origin + activeLessonToView.content_url)}`} className="w-full h-[600px] rounded-lg bg-white border-none" title="Document Viewer"></iframe>
-                            ) : (activeLessonToView.content_url && (activeLessonToView.content_url.match(/\.(jpeg|jpg|gif|png|webp)/i) || activeLessonToView.content_url.startsWith('data:image/'))) ? (
-                              /* 5. Images Viewer */
-                              <img src={activeLessonToView.content_url} alt={activeLessonToView.title} className="max-w-full max-h-[500px] object-contain rounded-lg shadow-lg" />
-                            ) : activeLessonToView.content_type === 'link' && activeLessonToView.content_url ? (
-                              /* 6. General External Link */
-                              <div className="p-8 text-center space-y-4 flex flex-col justify-center items-center w-full">
-                                <p className="text-sm text-gray-300">Este recurso está enlazado a un sitio web externo:</p>
-                                <a href={activeLessonToView.content_url} target="_blank" rel="noopener noreferrer" className="btn btn-accent inline-flex items-center gap-1.5 px-6 font-bold py-2.5">
-                                  Abrir Enlace Externo ↗
-                                </a>
-                              </div>
-                            ) : (
-                              /* 7. Markdown or Rich Text Body */
-                              <div className="p-6 text-gray-200 text-sm leading-relaxed max-w-none prose prose-invert bg-slate-800 rounded-lg w-full overflow-y-auto max-h-[500px]">
-                                {activeLessonToView.content_body || 'No hay contenido adicional para este recurso.'}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex justify-between items-center pt-2">
-                            <span className="text-[10px] text-gray-400 uppercase font-mono tracking-wider">Formato: {activeLessonToView.content_type}</span>
-                            <button className="btn btn-accent text-xs px-4 py-1.5" onClick={async () => {
-                              const completeRes = await request(`/lessons/${activeLessonToView.id}/complete`, 'POST');
-                              if (completeRes.success) {
-                                uiDialog.alert({ title: '¡Lección completada!', message: '¡Lección completada con éxito!', variant: 'success' });
-                                fetchStudentCourses();
-                                setSelectedCourse({
-                                  ...selectedCourse,
-                                  progress: completeRes.data.progress
-                                });
-                                setActiveLessonToView(null);
-                              }
-                            }}>
-                              ✓ Marcar como Completado
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Course Modules and Lessons list */}
-                      {selectedCourse.modules?.map((m: any) => (
-                        <div key={m.id} className="space-y-4">
-                          <h4 className="font-bold text-lg border-b border-gray-100 pb-2 text-gray-800">{m.title}</h4>
-                          <div className="flex flex-col gap-3">
-                            {m.lessons?.map((l: any) => (
-                              <div key={l.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-4 border border-gray-100 rounded-xl hover:bg-gray-50 transition-colors gap-3 cursor-pointer" onClick={() => setActiveLessonToView(l)}>
-                                <div>
-                                  <h5 className="font-bold text-sm text-gray-800 hover:text-primary transition-colors flex items-center gap-1.5">
-                                    <span className="text-primary-dark">📖</span> {l.title}
-                                  </h5>
-                                  <span className="text-3xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-bold uppercase">Tipo: {l.content_type.toUpperCase()}</span>
-                                </div>
-                                <div className="flex gap-2 w-full sm:w-auto" onClick={(e) => e.stopPropagation()}>
-                                  <button className="btn btn-secondary text-2xs px-3 py-1.5 flex-1 sm:flex-initial" onClick={() => setActiveLessonToView(l)}>
-                                    Visualizar
-                                  </button>
-                                  <button className="btn btn-primary text-2xs px-3 py-1.5 flex-1 sm:flex-initial" onClick={async () => {
-                                    const completeRes = await request(`/lessons/${l.id}/complete`, 'POST');
-                                    if (completeRes.success) {
-                                      uiDialog.alert({ title: '¡Lección completada!', message: 'Lección completada.', variant: 'success' });
-                                      fetchStudentCourses();
-                                      setSelectedCourse({
-                                        ...selectedCourse,
-                                        progress: completeRes.data.progress
-                                      });
-                                    }
-                                  }}>
-                                    ✓ Completar
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                            {(!m.lessons || m.lessons.length === 0) && (
-                              <p className="text-xs text-gray-400 italic">No hay material en esta unidad.</p>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                    <CoursePlayerParticipant
+                      course={selectedCourse}
+                      onClose={() => { setSelectedCourse(null); }}
+                      onProgressUpdated={(nextProgress) => {
+                        fetchStudentCourses();
+                        setSelectedCourse({ ...selectedCourse, progress: nextProgress });
+                      }}
+                      onGenerateCertificate={async (enrollmentId) => {
+                        const certRes = await request('/certificates/generate', 'POST', { enrollmentId });
+                        if (certRes.success && certRes.data) {
+                          setVerificationCode(certRes.data.certificate_code);
+                          handleVerifyCert(certRes.data.certificate_code);
+                          setCurrentView('verify-cert');
+                        } else {
+                          uiDialog.alert({
+                            title: 'No se pudo emitir certificado',
+                            message: certRes.error?.message || 'Verifica que hayas completado el 100% del curso.',
+                            variant: 'warning',
+                          });
+                        }
+                      }}
+                    />
                   )}
 
                   {/* Tareas y Evaluaciones del Alumno (Solo Estudiantes Institucionales) */}
@@ -3077,11 +2975,25 @@ export default function App() {
             <div className="form-group">
               <label className="form-label text-xs font-bold">Tipo de Contenido</label>
               <select className="form-control" value={lessonForm.content_type} onChange={(e) => setLessonForm({ ...lessonForm, content_type: e.target.value })}>
-                <option value="video">Video (URL YouTube)</option>
-                <option value="pdf">Lectura PDF (URL o Archivo)</option>
-                <option value="text">Texto Informativo</option>
-                <option value="link">Enlace Externo</option>
+                <option value="video">Video (YouTube / MP4)</option>
+                <option value="pdf">Documento PDF</option>
+                <option value="ppt">Presentación PowerPoint (PPT / PPTX)</option>
+                <option value="word">Documento Word (DOC / DOCX)</option>
+                <option value="excel">Hoja Excel (XLS / XLSX)</option>
+                <option value="image">Imagen / Infografía</option>
+                <option value="scenario">Escenario Metodológico Interactivo</option>
+                <option value="text">Lectura / Orientación Metodológica</option>
+                <option value="link">Herramienta Externa (Canva, Genially, Drive...)</option>
               </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label text-xs font-bold">Orientaciones / Contenido Metodológico (Opcional)</label>
+              <textarea
+                className="form-control h-20 text-xs"
+                placeholder="Describe el propósito, consigna o texto de lectura..."
+                value={lessonForm.content_body}
+                onChange={(e) => setLessonForm({ ...lessonForm, content_body: e.target.value })}
+              />
             </div>
             
             <div className="form-group">

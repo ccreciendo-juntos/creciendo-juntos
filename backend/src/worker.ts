@@ -6,7 +6,7 @@ import { setActiveDb } from './database/db';
 import { register, login, me, forgotPassword, changePassword } from './controllers/auth.controller';
 import { listBooks, getBookDetails, createBook, updateBook, deleteBook } from './controllers/books.controller';
 import { createOrder, registerManualPayment, checkoutCard, approvePayment, rejectPayment, updateDeliveryStatus, myOrders, listAllOrders, getOrderDetails } from './controllers/orders.controller';
-import { listCourses, getCourseDetails, createCourse, getStudentCourses, completeLesson, generateCertificate, verifyCertificatePublic, createModule, createLesson, updateCourse, deleteCourse, registerCourseParticipant, importCourseParticipants } from './controllers/courses.controller';
+import { listCourses, getCourseDetails, createCourse, getStudentCourses, completeLesson, generateCertificate, verifyCertificatePublic, createModule, createLesson, updateCourse, deleteCourse, registerCourseParticipant, importCourseParticipants, updateModule, deleteModule, updateLesson, deleteLesson, applyCourseTemplate, listCourseParticipants, listCourseActivities, createCourseActivity, deleteCourseActivity, submitCourseActivity, listActivitySubmissions, gradeCourseSubmission, listCourseMessages, postCourseMessage, myCertificates } from './controllers/courses.controller';
 import { createClassroom, listClassrooms, registerStudent, registerVeloxStudent, importStudents, getClassroomProgress, createAssessment, submitAssessment, gradeAssessment, getClassroomAssessments, getAssessmentDetails, getAssessmentSubmissions, getStudentAssessments } from './controllers/classrooms.controller';
 import { getAdminMetrics, getAuditLogs } from './controllers/reports.controller';
 import { listSchools, createSchool, listAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser } from './controllers/adminUsers.controller';
@@ -194,8 +194,22 @@ app.put('/api/v1/admin/courses/:id', expressToHono(updateCourse, true, ['docente
 app.delete('/api/v1/admin/courses/:id', expressToHono(deleteCourse, true, ['docente', 'admin', 'super_admin']));
 app.post('/api/v1/admin/courses/:id/register-student', expressToHono(registerCourseParticipant, true, ['admin', 'super_admin']));
 app.post('/api/v1/admin/courses/:id/import-students', expressToHono(importCourseParticipants, true, ['admin', 'super_admin']));
+app.post('/api/v1/admin/courses/:id/apply-template', expressToHono(applyCourseTemplate, true, ['docente', 'admin', 'super_admin']));
 app.post('/api/v1/admin/courses/:courseId/modules', expressToHono(createModule, true, ['docente', 'admin', 'super_admin']));
+app.put('/api/v1/admin/modules/:moduleId', expressToHono(updateModule, true, ['docente', 'admin', 'super_admin']));
+app.delete('/api/v1/admin/modules/:moduleId', expressToHono(deleteModule, true, ['docente', 'admin', 'super_admin']));
 app.post('/api/v1/admin/modules/:moduleId/lessons', expressToHono(createLesson, true, ['docente', 'admin', 'super_admin']));
+app.put('/api/v1/admin/lessons/:lessonId', expressToHono(updateLesson, true, ['docente', 'admin', 'super_admin']));
+app.delete('/api/v1/admin/lessons/:lessonId', expressToHono(deleteLesson, true, ['docente', 'admin', 'super_admin']));
+app.get('/api/v1/courses/:courseId/participants', expressToHono(listCourseParticipants, true, ['docente', 'admin', 'super_admin']));
+app.get('/api/v1/courses/:courseId/activities', expressToHono(listCourseActivities, true));
+app.post('/api/v1/courses/:courseId/activities', expressToHono(createCourseActivity, true, ['docente', 'admin', 'super_admin']));
+app.delete('/api/v1/courses/activities/:activityId', expressToHono(deleteCourseActivity, true, ['docente', 'admin', 'super_admin']));
+app.post('/api/v1/courses/activities/:activityId/submit', expressToHono(submitCourseActivity, true));
+app.get('/api/v1/courses/activities/:activityId/submissions', expressToHono(listActivitySubmissions, true, ['docente', 'admin', 'super_admin']));
+app.put('/api/v1/courses/submissions/:submissionId/grade', expressToHono(gradeCourseSubmission, true, ['docente', 'admin', 'super_admin']));
+app.get('/api/v1/courses/:courseId/messages', expressToHono(listCourseMessages, true));
+app.post('/api/v1/courses/:courseId/messages', expressToHono(postCourseMessage, true));
 app.get('/api/v1/student/courses', expressToHono(getStudentCourses, true));
 app.post('/api/v1/lessons/:id/complete', expressToHono(completeLesson, true));
 
@@ -218,6 +232,7 @@ app.get('/api/v1/student/assessments', expressToHono(getStudentAssessments, true
 
 // 7. Certificados
 app.post('/api/v1/certificates/generate', expressToHono(generateCertificate, true));
+app.get('/api/v1/certificates/my', expressToHono(myCertificates, true));
 app.get('/api/v1/certificates/verify/:code', expressToHono(verifyCertificatePublic));
 
 // 8. Reportes y Auditoría
