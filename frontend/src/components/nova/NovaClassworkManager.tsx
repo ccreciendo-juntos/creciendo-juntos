@@ -10,6 +10,7 @@ import { INITIAL_NOVA_ACTIVITIES } from './initialActivities';
 import { NovaActivityEditor } from './NovaActivityEditor';
 import { NovaQuizPlayer } from './NovaQuizPlayer';
 import { NovaAssignmentView } from './NovaAssignmentView';
+import { uiDialog } from '../ui/DialogProvider';
 
 interface NovaClassworkManagerProps {
   role: 'docente' | 'estudiante' | 'admin' | 'super_admin';
@@ -164,8 +165,14 @@ export const NovaClassworkManager: React.FC<NovaClassworkManagerProps> = ({
     setEditingActivity(null);
   };
 
-  const handleDeleteActivity = (id: string) => {
-    if (window.confirm('¿Está seguro de eliminar esta actividad? Esta acción no se puede deshacer.')) {
+  const handleDeleteActivity = async (id: string) => {
+    const ok = await uiDialog.confirm({
+      title: 'Eliminar actividad',
+      message: '¿Está seguro de eliminar esta actividad? Esta acción no se puede deshacer.',
+      confirmLabel: 'Sí, eliminar',
+      danger: true,
+    });
+    if (ok) {
       setActivities(prev => prev.filter(a => a.id !== id));
       setSubmissions(prev => prev.filter(s => s.activity_id !== id));
     }
@@ -274,7 +281,7 @@ export const NovaClassworkManager: React.FC<NovaClassworkManagerProps> = ({
 
                 <button
                   onClick={() => {
-                    alert('Interactivo NOVA: Visualización interactiva activada para Educación Religiosa.');
+                    uiDialog.alert({ title: 'Interactivo NOVA', message: 'Visualización interactiva activada para Educación Religiosa.', variant: 'info' });
                     setShowCreateDropdown(false);
                   }}
                   className="w-full flex items-center gap-3 px-3.5 py-2 hover:bg-slate-50 rounded-xl transition-all text-left group cursor-pointer opacity-70 hover:opacity-100"
@@ -290,7 +297,7 @@ export const NovaClassworkManager: React.FC<NovaClassworkManagerProps> = ({
 
                 <button
                   onClick={() => {
-                    alert('Misión Gamificada NOVA: Activada para cuadernos Creciendo Juntos.');
+                    uiDialog.alert({ title: 'Misión Gamificada NOVA', message: 'Activada para cuadernos Creciendo Juntos.', variant: 'info' });
                     setShowCreateDropdown(false);
                   }}
                   className="w-full flex items-center gap-3 px-3.5 py-2 hover:bg-slate-50 rounded-xl transition-all text-left group cursor-pointer opacity-70 hover:opacity-100"

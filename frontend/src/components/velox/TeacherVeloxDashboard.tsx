@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { request } from '../../services/api';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { uiDialog } from '../ui/DialogProvider';
 import type { StudentRecord } from './types';
 import { INITIAL_STUDENTS } from './initialStudents';
 import { RELIGION_AREA_NAME } from './religionCompetencies';
@@ -86,7 +87,11 @@ export const TeacherVeloxDashboard: React.FC<TeacherVeloxDashboardProps> = ({
       phone: st.parentPhone,
     });
     if (res.success) {
-      alert(`Estudiante registrado en plataforma.\nUsuario: ${st.dni}\nContraseña inicial: ${st.dni}`);
+      uiDialog.alert({
+        title: '¡Estudiante Registrado!',
+        message: `Cuenta creada en la plataforma.\nUsuario (DNI): ${st.dni}\nContraseña inicial: ${st.dni}`,
+        variant: 'success',
+      });
     }
   };
 

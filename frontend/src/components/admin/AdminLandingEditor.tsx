@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Save, RotateCcw, Globe, Sparkles, CheckCircle2, MessageSquare, LayoutTemplate, Video, Plus, Trash2 } from 'lucide-react';
 import { request } from '../../services/api';
+import { uiDialog } from '../ui/DialogProvider';
 import { DEFAULT_LANDING_CONFIG, type LandingConfig, type ExperienceVideo } from './landingConfig';
 
 function getYoutubeId(url: string): string | null {
@@ -34,7 +35,7 @@ export const AdminLandingEditor: React.FC<AdminLandingEditorProps> = ({ config, 
         setSavedMsg(true);
         setTimeout(() => setSavedMsg(false), 3500);
       } else {
-        alert(res.error?.message || 'Error al guardar la página de inicio.');
+        uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al guardar la página de inicio.', variant: 'error' });
       }
     } finally {
       setSaving(false);
@@ -42,7 +43,13 @@ export const AdminLandingEditor: React.FC<AdminLandingEditorProps> = ({ config, 
   };
 
   const handleReset = async () => {
-    if (!window.confirm('¿Restaurar todos los textos de la página de inicio a los valores por defecto?')) return;
+    const ok = await uiDialog.confirm({
+      title: 'Restaurar página de inicio',
+      message: '¿Restaurar todos los textos de la página de inicio a los valores por defecto?',
+      confirmLabel: 'Sí, restaurar',
+      danger: true,
+    });
+    if (!ok) return;
     setForm(DEFAULT_LANDING_CONFIG);
     setSaving(true);
     try {

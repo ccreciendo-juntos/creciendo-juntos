@@ -18,6 +18,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { request } from '../../services/api';
+import { uiDialog } from '../ui/DialogProvider';
 
 interface SchoolItem {
   id: string;
@@ -187,7 +188,7 @@ export const AdminUsersVelox: React.FC = () => {
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userForm.school_id) {
-      alert('Por favor seleccione o cree una Institución Educativa primero.');
+      uiDialog.alert({ title: 'Institución requerida', message: 'Por favor seleccione o cree una Institución Educativa primero.', variant: 'warning' });
       return;
     }
     setSavingUser(true);
@@ -220,7 +221,7 @@ export const AdminUsersVelox: React.FC = () => {
         setTimeout(() => setStatusBanner(null), 4000);
         fetchUsers();
       } else {
-        alert(res.error?.message || 'Error al guardar usuario.');
+        uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al guardar usuario.', variant: 'error' });
       }
     } finally {
       setSavingUser(false);
@@ -228,12 +229,18 @@ export const AdminUsersVelox: React.FC = () => {
   };
 
   const handleDeleteUser = async (u: AdminUserItem) => {
-    if (!window.confirm(`¿Estás seguro de eliminar a ${u.name}?`)) return;
+    const ok = await uiDialog.confirm({
+      title: 'Eliminar usuario',
+      message: `¿Estás seguro de eliminar a ${u.name}?`,
+      confirmLabel: 'Sí, eliminar',
+      danger: true,
+    });
+    if (!ok) return;
     const res = await request(`/admin/users/${u.id}`, 'DELETE');
     if (res.success) {
       fetchUsers();
     } else {
-      alert(res.error?.message || 'No se pudo eliminar el usuario.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'No se pudo eliminar el usuario.', variant: 'error' });
     }
   };
 
@@ -251,7 +258,7 @@ export const AdminUsersVelox: React.FC = () => {
         setStatusBanner(`Institución "${res.data.name}" creada correctamente.`);
         setTimeout(() => setStatusBanner(null), 4000);
       } else {
-        alert(res.error?.message || 'Error al crear la institución.');
+        uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al crear la institución.', variant: 'error' });
       }
     } finally {
       setSavingSchool(false);

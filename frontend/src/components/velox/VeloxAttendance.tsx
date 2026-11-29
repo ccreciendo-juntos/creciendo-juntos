@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { StudentRecord, AttendanceStatus, AttendanceRecord } from './types';
 import { RELIGION_AREA_NAME } from './religionCompetencies';
+import { uiDialog } from '../ui/DialogProvider';
 
 interface VeloxAttendanceProps {
   students: StudentRecord[];
@@ -171,7 +172,7 @@ export const VeloxAttendance: React.FC<VeloxAttendanceProps> = ({
       setSaveSuccessMsg(true);
       setTimeout(() => setSaveSuccessMsg(false), 3000);
     } catch (e) {
-      alert('Error guardando asistencia: ' + e);
+      uiDialog.alert({ title: 'Error', message: 'Error guardando asistencia: ' + e, variant: 'error' });
     }
   };
 

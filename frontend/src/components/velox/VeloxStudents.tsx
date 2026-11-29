@@ -8,6 +8,7 @@ import {
   X
 } from 'lucide-react';
 import type { StudentRecord } from './types';
+import { uiDialog } from '../ui/DialogProvider';
 
 interface VeloxStudentsProps {
   students: StudentRecord[];
@@ -231,8 +232,14 @@ export const VeloxStudents: React.FC<VeloxStudentsProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (confirm(`¿Eliminar al estudiante ${st.fullName}?`)) {
+                          onClick={async () => {
+                            const ok = await uiDialog.confirm({
+                              title: 'Eliminar estudiante',
+                              message: `¿Eliminar al estudiante ${st.fullName}?`,
+                              confirmLabel: 'Sí, eliminar',
+                              danger: true,
+                            });
+                            if (ok) {
                               onDeleteStudent(st.id);
                             }
                           }}

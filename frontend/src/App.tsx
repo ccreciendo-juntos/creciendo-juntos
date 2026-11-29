@@ -25,6 +25,7 @@ import {
   type CourseDetailItem,
 } from './components/shop/ProductDetailModal';
 import { ChangePasswordModal } from './components/auth/ChangePasswordModal';
+import { uiDialog } from './components/ui/DialogProvider';
 import type { CartItem, OrderRecord } from './components/shop/types';
 
 // Interface types
@@ -340,7 +341,7 @@ export default function App() {
       setShowAuthModal(false);
       setCurrentView('dashboard');
     } else {
-      alert(res.error?.message || 'Error al iniciar sesión.');
+      uiDialog.alert({ title: 'Error de acceso', message: res.error?.message || 'Error al iniciar sesión.', variant: 'error' });
     }
   };
 
@@ -348,10 +349,14 @@ export default function App() {
     e.preventDefault();
     const res = await request('/auth/register', 'POST', registerForm);
     if (res.success) {
-      alert('Registro exitoso. Ya puede iniciar sesión.');
+      await uiDialog.alert({
+        title: '¡Registro Exitoso!',
+        message: 'Tu cuenta fue creada correctamente. Ya puedes iniciar sesión.',
+        variant: 'success',
+      });
       setAuthMode('login');
     } else {
-      alert(res.error?.message || 'Error al registrarse.');
+      uiDialog.alert({ title: 'No se pudo registrar', message: res.error?.message || 'Error al registrarse.', variant: 'error' });
     }
   };
 
@@ -368,7 +373,7 @@ export default function App() {
       setVerifiedCert(res.data);
     } else {
       setVerifiedCert(null);
-      alert('Certificado no encontrado o inválido.');
+      uiDialog.alert({ title: 'Certificado no válido', message: 'Certificado no encontrado o inválido.', variant: 'warning' });
     }
   };
 
@@ -460,7 +465,11 @@ export default function App() {
     const orderRes = await request('/orders', 'POST', { items, notes: combinedNotes || undefined });
 
     if (!orderRes.success || !orderRes.data) {
-      alert(orderRes.error?.message || 'No se pudo crear el pedido. Verifique su sesión e intente nuevamente.');
+      uiDialog.alert({
+        title: 'No se pudo crear el pedido',
+        message: orderRes.error?.message || 'Verifique su sesión e intente nuevamente.',
+        variant: 'error',
+      });
       return;
     }
 
@@ -474,18 +483,26 @@ export default function App() {
     });
 
     if (payRes.success) {
-      alert(
-        payload.paymentMethod === 'cash'
-          ? `Pedido ${orderCode} registrado en efectivo. Un administrador confirmará la recepción del pago.`
-          : `Pedido ${orderCode} y comprobante enviados con éxito. Esperando aprobación del administrador.`
-      );
       setCart([]);
       setCheckoutNotes('');
       fetchMyOrders();
       if (user && ['admin', 'super_admin'].includes(user.role)) fetchAdminOrders();
       setCurrentView('dashboard');
+      await uiDialog.alert({
+        title: payload.paymentMethod === 'cash' ? '¡Pedido en Efectivo Registrado!' : '¡Pedido y Comprobante Enviados!',
+        message:
+          payload.paymentMethod === 'cash'
+            ? `Código de pedido: ${orderCode}\nUn administrador confirmará la recepción de tu pago en efectivo.`
+            : `Código de pedido: ${orderCode}\nTu comprobante fue enviado con éxito y está en espera de aprobación del administrador.`,
+        variant: 'success',
+        confirmLabel: 'Ver Mis Pedidos',
+      });
     } else {
-      alert(payRes.error?.message || 'El pedido se creó pero hubo un error al registrar el pago.');
+      uiDialog.alert({
+        title: 'Error al registrar pago',
+        message: payRes.error?.message || 'El pedido se creó pero hubo un error al registrar el pago.',
+        variant: 'error',
+      });
     }
   };
 
@@ -515,7 +532,11 @@ export default function App() {
       ...studentForm
     });
     if (res.success && res.data) {
-      alert(`Estudiante registrado. Contraseña temporal: ${res.data.tempPassword}`);
+      uiDialog.alert({
+        title: 'Estudiante Registrado',
+        message: `Usuario y contraseña inicial (DNI): ${res.data.tempPassword}`,
+        variant: 'success',
+      });
       handleSelectClassroom(currentClassroom);
       setShowAddStudent(false);
     }
@@ -534,7 +555,7 @@ export default function App() {
         handleSelectClassroom(currentClassroom);
       }
     } catch (err) {
-      alert('Formato JSON inválido. Verifique la plantilla.');
+      uiDialog.alert({ title: 'Formato inválido', message: 'Formato JSON inválido. Verifique la plantilla.', variant: 'error' });
     }
   };
 
@@ -586,7 +607,7 @@ export default function App() {
     } else {
       // PDF or other documents
       if (file.size > 2 * 1024 * 1024) {
-        alert('El archivo no debe superar los 2MB.');
+        uiDialog.alert({ title: 'Archivo demasiado grande', message: 'El archivo no debe superar los 2MB.', variant: 'warning' });
         return;
       }
       const reader = new FileReader();
@@ -606,23 +627,29 @@ export default function App() {
     const method = editingBook ? 'PUT' : 'POST';
     const res = await request(url, method, bookForm);
     if (res.success) {
-      alert(editingBook ? 'Libro actualizado con éxito.' : 'Libro creado con éxito.');
+      uiDialog.alert({ title: '¡Guardado!', message: editingBook ? 'Libro actualizado con éxito.' : 'Libro creado con éxito.', variant: 'success' });
       setShowBookModal(false);
       setEditingBook(null);
       fetchBooks();
     } else {
-      alert(res.error?.message || 'Error al guardar libro.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al guardar libro.', variant: 'error' });
     }
   };
 
   const handleDeleteBook = async (bookId: string) => {
-    if (!confirm('¿Está seguro de eliminar este libro?')) return;
+    const ok = await uiDialog.confirm({
+      title: 'Eliminar libro',
+      message: '¿Está seguro de eliminar este libro? Esta acción no se puede deshacer.',
+      confirmLabel: 'Sí, eliminar',
+      danger: true,
+    });
+    if (!ok) return;
     const res = await request(`/admin/books/${bookId}`, 'DELETE');
     if (res.success) {
-      alert('Libro eliminado con éxito.');
+      uiDialog.alert({ title: 'Libro eliminado', message: 'Libro eliminado con éxito.', variant: 'success' });
       fetchBooks();
     } else {
-      alert(res.error?.message || 'Error al eliminar libro.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al eliminar libro.', variant: 'error' });
     }
   };
 
@@ -634,7 +661,7 @@ export default function App() {
     const method = isEditing ? 'PUT' : 'POST';
     const res = await request(url, method, courseForm);
     if (res.success) {
-      alert(isEditing ? 'Curso actualizado con éxito.' : 'Curso registrado con éxito.');
+      uiDialog.alert({ title: '¡Guardado!', message: isEditing ? 'Curso actualizado con éxito.' : 'Curso registrado con éxito.', variant: 'success' });
       setShowCourseModal(false);
       if (isEditing) {
         // Refresh details
@@ -643,21 +670,25 @@ export default function App() {
       }
       fetchCourses();
     } else {
-      alert(res.error?.message || 'Error al guardar curso.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al guardar curso.', variant: 'error' });
     }
   };
 
   const handleDeleteCourse = async (courseId: string) => {
-    if (!window.confirm('¿Está seguro de que desea eliminar este curso por completo? Se eliminarán todas sus unidades, lecciones y matrículas asociadas.')) {
-      return;
-    }
+    const ok = await uiDialog.confirm({
+      title: 'Eliminar curso',
+      message: '¿Está seguro de que desea eliminar este curso por completo? Se eliminarán todas sus unidades, lecciones y matrículas asociadas.',
+      confirmLabel: 'Sí, eliminar curso',
+      danger: true,
+    });
+    if (!ok) return;
     const res = await request(`/admin/courses/${courseId}`, 'DELETE');
     if (res.success) {
-      alert('Curso eliminado con éxito.');
+      uiDialog.alert({ title: 'Curso eliminado', message: 'Curso eliminado con éxito.', variant: 'success' });
       setEditingCourse(null);
       fetchCourses();
     } else {
-      alert(res.error?.message || 'Error al eliminar el curso.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al eliminar el curso.', variant: 'error' });
     }
   };
 
@@ -666,7 +697,7 @@ export default function App() {
     if (!editingCourse) return;
     const res = await request(`/admin/courses/${editingCourse.id}/modules`, 'POST', moduleForm);
     if (res.success) {
-      alert('Módulo creado con éxito.');
+      uiDialog.alert({ title: '¡Módulo creado!', message: 'Módulo creado con éxito.', variant: 'success' });
       setShowModuleModal(false);
       setModuleForm({ title: '', sort_order: 1 });
       // Reload course details
@@ -676,7 +707,7 @@ export default function App() {
       }
       fetchCourses();
     } else {
-      alert(res.error?.message || 'Error al crear módulo.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al crear módulo.', variant: 'error' });
     }
   };
 
@@ -685,7 +716,7 @@ export default function App() {
     if (!activeModuleForLesson || !editingCourse) return;
     const res = await request(`/admin/modules/${activeModuleForLesson}/lessons`, 'POST', lessonForm);
     if (res.success) {
-      alert('Lección/Material agregado con éxito.');
+      uiDialog.alert({ title: '¡Lección agregada!', message: 'Lección/Material agregado con éxito.', variant: 'success' });
       setShowLessonModal(false);
       setLessonForm({ title: '', description: '', content_type: 'video', content_url: '', content_body: '', sort_order: 1 });
       // Reload course details
@@ -695,7 +726,7 @@ export default function App() {
       }
       fetchCourses();
     } else {
-      alert(res.error?.message || 'Error al crear lección.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al crear lección.', variant: 'error' });
     }
   };
 
@@ -710,7 +741,7 @@ export default function App() {
   const handleCreateAssessment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (assessmentForm.questions.length === 0) {
-      alert('Debe agregar al menos una pregunta.');
+      uiDialog.alert({ title: 'Faltan preguntas', message: 'Debe agregar al menos una pregunta.', variant: 'warning' });
       return;
     }
     const res = await request('/assessments', 'POST', {
@@ -718,12 +749,12 @@ export default function App() {
       classroomId: currentClassroom.id
     });
     if (res.success) {
-      alert('Evaluación asignada correctamente al aula.');
+      uiDialog.alert({ title: '¡Evaluación asignada!', message: 'Evaluación asignada correctamente al aula.', variant: 'success' });
       setShowCreateAssessment(false);
       setAssessmentForm({ title: '', type: 'quiz', startAt: '', endAt: '', maxScore: 20, questions: [] });
       fetchClassroomAssessments(currentClassroom.id);
     } else {
-      alert(res.error?.message || 'Error al crear evaluación.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al crear evaluación.', variant: 'error' });
     }
   };
 
@@ -766,12 +797,12 @@ export default function App() {
       feedback: gradingForm.feedback
     });
     if (res.success) {
-      alert('Calificación registrada con éxito.');
+      uiDialog.alert({ title: '¡Calificado!', message: 'Calificación registrada con éxito.', variant: 'success' });
       setGradingSubmission(null);
       handleOpenGrading(selectedAssessmentForGrading.id);
       if (currentClassroom) handleSelectClassroom(currentClassroom);
     } else {
-      alert(res.error?.message || 'Error al calificar.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al calificar.', variant: 'error' });
     }
   };
 
@@ -794,13 +825,17 @@ export default function App() {
       answers: formatted
     });
     if (res.success) {
-      alert(res.data.score !== null ? `Enviado con éxito. Su calificación automática es: ${res.data.score} / 20` : 'Enviado con éxito. Pendiente de calificación docente.');
+      uiDialog.alert({
+        title: '¡Evaluación Enviada!',
+        message: res.data.score !== null ? `Enviado con éxito. Su calificación automática es: ${res.data.score} / 20` : 'Enviado con éxito. Pendiente de calificación docente.',
+        variant: 'success',
+      });
       setActiveAssessmentForStudent(null);
       setStudentAnswers({});
       fetchStudentAssessmentsList();
       if (currentClassroom) handleSelectClassroom(currentClassroom);
     } else {
-      alert(res.error?.message || 'Error al enviar respuestas.');
+      uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al enviar respuestas.', variant: 'error' });
     }
   };
 
@@ -1858,7 +1893,7 @@ export default function App() {
                     <button 
                       key={idx} 
                       className="btn btn-secondary text-xs px-4 py-2 font-semibold bg-white border border-gray-200 rounded-full shadow-sm hover:bg-primary-light hover:text-primary hover:border-primary shrink-0"
-                      onClick={() => alert(`Filtrando por: ${pill}`)}
+                      onClick={() => setCourseSearch(pill.split(' ')[0])}
                     >
                       {pill}
                     </button>
@@ -2765,7 +2800,7 @@ export default function App() {
                             <button className="btn btn-accent text-xs px-4 py-1.5" onClick={async () => {
                               const completeRes = await request(`/lessons/${activeLessonToView.id}/complete`, 'POST');
                               if (completeRes.success) {
-                                alert('¡Lección completada con éxito!');
+                                uiDialog.alert({ title: '¡Lección completada!', message: '¡Lección completada con éxito!', variant: 'success' });
                                 fetchStudentCourses();
                                 setSelectedCourse({
                                   ...selectedCourse,
@@ -2800,7 +2835,7 @@ export default function App() {
                                   <button className="btn btn-primary text-2xs px-3 py-1.5 flex-1 sm:flex-initial" onClick={async () => {
                                     const completeRes = await request(`/lessons/${l.id}/complete`, 'POST');
                                     if (completeRes.success) {
-                                      alert('Lección completada.');
+                                      uiDialog.alert({ title: '¡Lección completada!', message: 'Lección completada.', variant: 'success' });
                                       fetchStudentCourses();
                                       setSelectedCourse({
                                         ...selectedCourse,

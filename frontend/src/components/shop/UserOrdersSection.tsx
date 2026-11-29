@@ -7,6 +7,7 @@ import {
   DELIVERY_STATUS_LABEL,
 } from './types';
 import { request } from '../../services/api';
+import { uiDialog } from '../ui/DialogProvider';
 
 interface UserOrdersSectionProps {
   orders: OrderRecord[];
@@ -31,7 +32,7 @@ export const UserOrdersSection: React.FC<UserOrdersSectionProps> = ({
     e.preventDefault();
     if (!retryingOrder) return;
     if (!retryVoucher && !retryOpCode.trim()) {
-      alert('Adjunta una imagen de comprobante o ingresa el código de operación.');
+      uiDialog.alert({ title: 'Falta comprobante', message: 'Adjunta una imagen de comprobante o ingresa el código de operación.', variant: 'warning' });
       return;
     }
     setSubmitting(true);
@@ -43,13 +44,13 @@ export const UserOrdersSection: React.FC<UserOrdersSectionProps> = ({
         operationCode: retryOpCode.trim() || undefined,
       });
       if (res.success) {
-        alert('Comprobante reenviado. En espera de validación.');
+        uiDialog.alert({ title: '¡Comprobante Reenviado!', message: 'Comprobante reenviado con éxito. En espera de validación del administrador.', variant: 'success' });
         setRetryingOrder(null);
         setRetryVoucher('');
         setRetryOpCode('');
         await onRefresh();
       } else {
-        alert(res.error?.message || 'Error al reenviar comprobante.');
+        uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al reenviar comprobante.', variant: 'error' });
       }
     } finally {
       setSubmitting(false);

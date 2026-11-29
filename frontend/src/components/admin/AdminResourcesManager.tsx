@@ -13,6 +13,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { request } from '../../services/api';
+import { uiDialog } from '../ui/DialogProvider';
 
 export interface PedagogicalResource {
   id: string;
@@ -135,7 +136,7 @@ export const AdminResourcesManager: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 4 * 1024 * 1024) {
-      alert('El archivo excede 4MB. Para archivos más grandes, pegue el enlace de Google Drive o YouTube.');
+      uiDialog.alert({ title: 'Archivo demasiado grande', message: 'El archivo excede 4MB. Para archivos más grandes, pegue el enlace de Google Drive o YouTube.', variant: 'warning' });
       return;
     }
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
@@ -173,7 +174,7 @@ export const AdminResourcesManager: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.file_url.trim()) {
-      alert('Debe subir un archivo o ingresar la URL del documento / video de YouTube.');
+      uiDialog.alert({ title: 'Falta recurso', message: 'Debe subir un archivo o ingresar la URL del documento / video de YouTube.', variant: 'warning' });
       return;
     }
     setSaving(true);
@@ -187,7 +188,7 @@ export const AdminResourcesManager: React.FC = () => {
         setTimeout(() => setBanner(null), 4000);
         fetchData();
       } else {
-        alert(res.error?.message || 'Error al guardar el recurso.');
+        uiDialog.alert({ title: 'Error', message: res.error?.message || 'Error al guardar el recurso.', variant: 'error' });
       }
     } finally {
       setSaving(false);
@@ -203,7 +204,13 @@ export const AdminResourcesManager: React.FC = () => {
   };
 
   const handleDelete = async (r: PedagogicalResource) => {
-    if (!window.confirm(`¿Eliminar el recurso "${r.title}"?`)) return;
+    const ok = await uiDialog.confirm({
+      title: 'Eliminar recurso',
+      message: `¿Eliminar el recurso "${r.title}"?`,
+      confirmLabel: 'Sí, eliminar',
+      danger: true,
+    });
+    if (!ok) return;
     const res = await request(`/admin/resources/${r.id}`, 'DELETE');
     if (res.success) fetchData();
   };

@@ -12,6 +12,7 @@ import {
   getGradeTextClass 
 } from './religionCompetencies';
 import { exportCurrentSectionExcel, exportAllSectionsExcel, type ExcelSectionPayload } from './veloxExcelExport';
+import { uiDialog } from '../ui/DialogProvider';
 
 interface VeloxEvaluationsProps {
   students: StudentRecord[];
@@ -113,7 +114,7 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
       setSaveSuccessMsg(true);
       setTimeout(() => setSaveSuccessMsg(false), 3000);
     } catch (e) {
-      alert('Error guardando en el navegador: ' + e);
+      uiDialog.alert({ title: 'Error', message: 'Error guardando en el navegador: ' + e, variant: 'error' });
     }
   };
 
@@ -278,9 +279,9 @@ export const VeloxEvaluations: React.FC<VeloxEvaluationsProps> = ({
         });
         return next;
       });
-      alert(`Se importaron calificaciones para ${importedCount} estudiantes.`);
+      uiDialog.alert({ title: '¡Importación completada!', message: `Se importaron calificaciones para ${importedCount} estudiantes.`, variant: 'success' });
     } catch (err) {
-      alert('No se pudo leer el archivo Excel. Verifique que sea un formato .xlsx válido.');
+      uiDialog.alert({ title: 'Error de lectura', message: 'No se pudo leer el archivo Excel. Verifique que sea un formato .xlsx válido.', variant: 'error' });
       console.error(err);
     } finally {
       if (fileImportRef.current) fileImportRef.current.value = '';
