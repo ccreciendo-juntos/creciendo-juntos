@@ -1,4 +1,21 @@
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://creciendo-juntos-api.creciendojuntos.workers.dev/api/v1';
+const DIRECT_WORKER_URL = 'https://creciendo-juntos-api.creciendojuntos.workers.dev/api/v1';
+
+function getApiBaseUrls(): string[] {
+  if (import.meta.env.VITE_API_URL) {
+    return [import.meta.env.VITE_API_URL];
+  }
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (import.meta.env.DEV || isLocalHost) {
+    return [DIRECT_WORKER_URL];
+  }
+  // En producción (Cloudflare Pages): usar primero proxy same-origin (/api/v1) para evitar
+  // bloqueos de CORS, antivirus o firewalls a *.workers.dev en cualquier red del mundo,
+  // con respaldo automático al Worker directo.
+  return ['/api/v1', DIRECT_WORKER_URL];
+}
 
 interface ApiResponse<T = any> {
   success: boolean;
@@ -18,7 +35,7 @@ export const request = async <T = any>(
 ): Promise<ApiResponse<T>> => {
   const token = localStorage.getItem('cj_token');
   const headers: HeadersInit = {
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
   };
 
   if (token) {
@@ -27,25 +44,57 @@ export const request = async <T = any>(
 
   const config: RequestInit = {
     method,
-    headers
+    headers,
   };
 
   if (body) {
     config.body = JSON.stringify(body);
   }
 
-  try {
-    const response = await fetch(`${BASE_URL}${endpoint}`, config);
-    const result = await response.json();
-    return result as ApiResponse<T>;
-  } catch (err: any) {
-    console.error('Fetch error:', err);
-    return {
-      success: false,
-      error: {
-        code: 'NETWORK_ERROR',
-        message: 'No se pudo establecer conexión con el servidor. Intente nuevamente.'
+  const baseUrls = getApiBaseUrls();
+
+  for (let i = 0; i < baseUrls.length; i++) {
+    const baseUrl = baseUrls[i];
+    const hasFallback = i < baseUrls.length - 1;
+    try {
+      const response = await fetch(`${baseUrl}${endpoint}`, config);
+      const rawText = await response.text();
+      let result: ApiResponse<T>;
+      try {
+        result = JSON.parse(rawText);
+      } catch {
+        // Si el proxy devolvió HTML o un error de red/gateway, intentar el respaldo
+        if (hasFallback) continue;
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_RESPONSE',
+            message: `Respuesta inesperada del servidor (${response.status}). Intente nuevamente.`,
+          },
+        };
       }
-    };
+      if (hasFallback && (response.status === 404 || response.status >= 502) && !result.success) {
+        continue;
+      }
+      return result;
+    } catch (err: any) {
+      console.error(`Fetch error (${baseUrl}${endpoint}):`, err);
+      if (hasFallback) continue;
+      return {
+        success: false,
+        error: {
+          code: 'NETWORK_ERROR',
+          message: 'No se pudo establecer conexión con el servidor. Verifique su conexión a internet e intente nuevamente.',
+        },
+      };
+    }
   }
+
+  return {
+    success: false,
+    error: {
+      code: 'NETWORK_ERROR',
+      message: 'No se pudo establecer conexión con el servidor. Intente nuevamente.',
+    },
+  };
 };
